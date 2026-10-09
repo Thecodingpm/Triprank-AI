@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function profileFields() {
+      return ['displayName', 'displayNameLower', 'avatarId', 'city', 'state',
+        'country', 'countryCode', 'region', 'vehicle', 'vehicleType',
+        'email', 'linkedAt', 'provider', 'createdAt', 'updatedAt', 'fcmToken', 'lastTokenUpdate', 'setupDone'];
+    }
+    function boardProfileFields() {
+      return ['userId', 'displayName', 'avatarId', 'city', 'state', 'country',
+        'countryCode', 'region', 'vehicle', 'vehicleEmoji', 'updatedAt'];
+    }
+    match /users/{uid} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && request.resource.data.keys().hasOnly(profileFields());
+      allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
+      allow delete: if false;
+      match /trips/{tripId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && request.resource.data.userId == uid
+          && request.resource.data.id == tripId;
+      }
+    }
+    match /leaderboard/{uid} {
+      allow read: if signedIn();
+      allow create: if owner(uid) && request.resource.data.keys().hasOnly(boardProfileFields())
+        && request.resource.data.get('userId', uid) == uid;
+      allow update: if owner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(boardProfileFields())
+        && request.resource.data.get('userId', uid) == uid;
+      allow delete: if owner(uid);
+    }
+    match /premium_grants/{uid} { allow read: if owner(uid); allow write: if false; }
+    match /driver_battles/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow write: if false;
+    }
+    match /live_battles/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow write: if false;
+    }
+    // Promo codes, redemptions, legacy referral records, and store mirrors are server-only.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

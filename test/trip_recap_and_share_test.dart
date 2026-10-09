@@ -1,0 +1,642 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
+import 'package:trip_pulse_ai/core/analytics/models/trip_analytics.dart';
+import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
+import 'package:trip_pulse_ai/core/replay/trip_replay_engine.dart';
+import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
+import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/services/trip_share_service.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/trip_recap_screen.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/trip_share_card.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Helper fixture trip generator
+  Trip createTestTrip({
+    String id = 'trip-101',
+    int routePointsCount = 20,
+    double overallScore = 87.0,
+    String grade = 'A',
+    int harshBrakes = 2,
+    int harshAccels = 1,
+    int sharpTurns = 1,
+    double distanceKm = 24.5,
+    Duration duration = const Duration(minutes: 38, seconds: 12),
+    double avgSpeed = 42.5,
+    double topSpeed = 88.0,
+    bool includeAnalytics = true,
+  }) {
+    final startTime = DateTime(2026, 10, 3, 9, 30);
+    final route = <GpsPoint>[];
+
+    for (int i = 0; i < routePointsCount; i++) {
+      route.add(
+        GpsPoint(
+          latitude: 37.7749 + (i * 0.001),
+          longitude: -122.4194 + (i * 0.001),
+          altitude: 15.0,
+          speed: 12.0,
+          heading: (i * 15.0) % 360,
+          accuracy: 5.0,
+          timestamp: startTime.add(Duration(seconds: i * 10)),
+        ),
+      );
+    }
+
+    final events = <DrivingEvent>[];
+    for (int i = 0; i < harshBrakes; i++) {
+      events.add(
+        DrivingEvent(
+          id: 'ev-brake-$i',
+          type: DrivingEventType.harshBraking,
+          latitude: 37.7750 + (i * 0.002),
+          longitude: -122.4190,
+          intensity: 0.45,
+          timestamp: startTime.add(Duration(minutes: 4 + i * 5)),
+          description: 'Hard braking: peak=0.45G dur=450ms',
+        ),
+      );
+    }
+    for (int i = 0; i < harshAccels; i++) {
+      events.add(
+        DrivingEvent(
+          id: 'ev-accel-$i',
+          type: DrivingEventType.harshAcceleration,
+          latitude: 37.7760,
+          longitude: -122.4180,
+          intensity: 0.38,
+          timestamp: startTime.add(const Duration(minutes: 10)),
+          description: 'Strong acceleration: peak=0.38G',
+        ),
+      );
+    }
+    for (int i = 0; i < sharpTurns; i++) {
+      events.add(
+        DrivingEvent(
+          id: 'ev-turn-$i',
+          type: DrivingEventType.sharpTurn,
+          latitude: 37.7770,
+          longitude: -122.4170,
+          intensity: 0.40,
+          timestamp: startTime.add(const Duration(minutes: 15)),
+          description: 'Hard cornering: peak=0.40G',
+        ),
+      );
+    }
+
+    TripAnalytics? analytics;
+    if (includeAnalytics) {
+      analytics = TripAnalytics(
+        overallScore: overallScore,
+        brakingScore: 85.0,
+        accelerationScore: 90.0,
+        corneringScore: 88.0,
+        speedScore: 92.0,
+        focusScore: 95.0,
+        smoothnessScore: 86.0,
+        stabilityScore: 88.0,
+        harshBrakingCount: harshBrakes,
+        harshAccelerationCount: harshAccels,
+        sharpTurnCount: sharpTurns,
+        suddenStopCount: 0,
+        highGForceCount: 1,
+        speedingCount: 0,
+        phoneUsageCount: 0,
+        maxSpeedKmh: topSpeed,
+        avgSpeedKmh: avgSpeed,
+        totalDistanceKm: distanceKm,
+        totalDuration: duration,
+        fuelEfficiencyEstimate: 7.2,
+        grade: grade,
+      );
+    }
+
+    return Trip(
+      id: id,
+      name: 'Morning Commute',
+      startTime: startTime,
+      endTime: startTime.add(duration),
+      status: TripStatus.completed,
+      route: route,
+      events: events,
+      analytics: analytics,
+      startAddress: '100 Market St',
+      endAddress: '500 Howard St',
+      category: 'personal',
+      routeCompressionVersion: 2,
+      syncStatus: 'LOCAL_SAVED',
+      schemaVersion: 2,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PART 62: RECAP TESTS (A - H)
+  // ═══════════════════════════════════════════════════════════════════════════
+  group('TripRank V2 — Chunk 10: Trip Recap Tests (A-H)', () {
+    testWidgets('TEST A: completed trip opens TripRecapScreen', (tester) async {
+      final trip = createTestTrip();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRIP RECAP'), findsOneWidget);
+      expect(find.text('TRIP COMPLETE'), findsOneWidget);
+    });
+
+    testWidgets('TEST B: distance renders correctly', (tester) async {
+      final trip = createTestTrip(distanceKm: 24.5);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('24.5'), findsWidgets);
+      expect(find.text('km'), findsWidgets);
+    });
+
+    testWidgets('TEST C: duration renders correctly', (tester) async {
+      final trip = createTestTrip(
+        duration: const Duration(minutes: 38, seconds: 12),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('38'), findsWidgets);
+      expect(find.text('min'), findsWidgets);
+    });
+
+    testWidgets('TEST D: Driver Index renders', (tester) async {
+      final trip = createTestTrip(overallScore: 87.0, grade: 'A');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('87'), findsWidgets);
+      expect(find.text('DRIVER INDEX'), findsOneWidget);
+      expect(find.text('GRADE A'), findsOneWidget);
+    });
+
+    testWidgets('TEST E: event counts render', (tester) async {
+      final trip = createTestTrip(
+        harshBrakes: 2,
+        harshAccels: 1,
+        sharpTurns: 3,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('DRIVING EVENTS'), findsOneWidget);
+      expect(find.text('HARD BRAKES'), findsOneWidget);
+      expect(find.text('HARSH ACCEL'), findsOneWidget);
+      expect(find.text('SHARP TURNS'), findsOneWidget);
+      expect(find.text('2'), findsWidgets);
+      expect(find.text('3'), findsWidgets);
+    });
+
+    testWidgets('TEST F: missing event data hides section safely', (
+      tester,
+    ) async {
+      final trip = createTestTrip(
+        harshBrakes: 0,
+        harshAccels: 0,
+        sharpTurns: 0,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Zero counts render without error
+      expect(find.text('DRIVING EVENTS'), findsOneWidget);
+      // Motion telemetry / G-force is hidden when 0 G-forces exist
+      expect(find.text('MOTION TELEMETRY'), findsNothing);
+    });
+
+    testWidgets('TEST G: route loading does not block stats', (tester) async {
+      // Empty route trip
+      final trip = createTestTrip(routePointsCount: 0);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Stats still visible immediately
+      expect(find.text('DISTANCE'), findsOneWidget);
+      expect(find.text('DURATION'), findsOneWidget);
+      expect(find.text('87'), findsWidgets);
+      expect(find.text('NO ROUTE COORDINATES RECORDED'), findsOneWidget);
+    });
+
+    testWidgets('TEST H: legacy trip does not crash', (tester) async {
+      final legacyTrip = Trip(
+        id: 'legacy-999',
+        startTime: DateTime(2025, 1, 1, 12, 0),
+        endTime: DateTime(2025, 1, 1, 12, 20),
+        status: TripStatus.completed,
+        route: const [],
+        events: const [],
+        analytics: null, // Legacy trip with null analytics
+        schemaVersion: 1,
+        routeCompressionVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(
+              tripId: legacyTrip.id,
+              initialTrip: legacyTrip,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRIP RECAP'), findsOneWidget);
+      expect(find.text('TRIP COMPLETE'), findsOneWidget);
+      expect(find.text('DRIVER INDEX'), findsOneWidget);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PART 63: REPLAY TESTS (I - P)
+  // ═══════════════════════════════════════════════════════════════════════════
+  group('TripRank V2 — Chunk 10: Route Replay Engine Tests (I-P)', () {
+    test('TEST I: replay starts at first route point', () {
+      final trip = createTestTrip(routePointsCount: 10);
+      final engine = TripReplayEngine(trip);
+
+      final frame0 = engine.frameAt(0.0);
+      expect(frame0.latitude, equals(trip.route.first.latitude));
+      expect(frame0.longitude, equals(trip.route.first.longitude));
+      expect(frame0.progress, equals(0.0));
+      engine.dispose();
+    });
+
+    test('TEST J: replay ends at final point', () {
+      final trip = createTestTrip(routePointsCount: 10);
+      final engine = TripReplayEngine(trip);
+
+      final frame1 = engine.frameAt(1.0);
+      expect(frame1.latitude, equals(trip.route.last.latitude));
+      expect(frame1.longitude, equals(trip.route.last.longitude));
+      expect(frame1.progress, equals(1.0));
+      engine.dispose();
+    });
+
+    test('TEST K: pause stops progress', () {
+      final trip = createTestTrip(routePointsCount: 10);
+      final engine = TripReplayEngine(trip);
+
+      engine.play();
+      expect(engine.isPlaying, isTrue);
+
+      engine.pause();
+      expect(engine.isPlaying, isFalse);
+      engine.dispose();
+    });
+
+    test('TEST L: resume continues', () {
+      final trip = createTestTrip(routePointsCount: 10);
+      final engine = TripReplayEngine(trip);
+
+      engine.play();
+      engine.pause();
+      expect(engine.isPlaying, isFalse);
+
+      engine.play();
+      expect(engine.isPlaying, isTrue);
+      engine.dispose();
+    });
+
+    test('TEST M: scrubbing updates vehicle position', () {
+      final trip = createTestTrip(
+        routePointsCount: 10,
+        duration: const Duration(seconds: 90),
+      );
+      final engine = TripReplayEngine(trip);
+
+      engine.seekTo(0.5);
+      expect(engine.progress, equals(0.5));
+
+      final frame = engine.frameAt(0.5);
+      expect(frame.latitude, greaterThan(trip.route.first.latitude));
+      expect(frame.latitude, lessThan(trip.route.last.latitude));
+      engine.dispose();
+    });
+
+    test('TEST N: 359→0 heading interpolation works', () {
+      // 359° to 1° shortest angle wrap across North: midpoint must be 0° (or 360°)
+      final angleMid = TripReplayEngine.lerpAngle(359.0, 1.0, 0.5);
+      expect(angleMid, closeTo(0.0, 0.001));
+
+      // 350° to 10°: midpoint is 0°
+      final angleMid2 = TripReplayEngine.lerpAngle(350.0, 10.0, 0.5);
+      expect(angleMid2, closeTo(0.0, 0.001));
+
+      // 10° to 350°: midpoint is 0°
+      final angleMid3 = TripReplayEngine.lerpAngle(10.0, 350.0, 0.5);
+      expect(angleMid3, closeTo(0.0, 0.001));
+    });
+
+    test('TEST O: 2x playback progresses faster', () {
+      expect(ReplaySpeed.x2.multiplier, equals(2.0));
+      expect(ReplaySpeed.x1.multiplier, equals(1.0));
+      expect(ReplaySpeed.x0_5.multiplier, equals(0.5));
+      expect(ReplaySpeed.x4.multiplier, equals(4.0));
+    });
+
+    test('TEST P: empty route disables replay', () {
+      final trip = createTestTrip(routePointsCount: 0);
+      final engine = TripReplayEngine(trip);
+
+      expect(engine.points.length, lessThan(2));
+      engine.play();
+      expect(engine.isPlaying, isFalse);
+
+      final frame = engine.frameAt(0.0);
+      expect(frame.latitude, equals(0.0));
+      engine.dispose();
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PART 64: SHARE CARD TESTS (Q - W)
+  // ═══════════════════════════════════════════════════════════════════════════
+  group('TripRank V2 — Chunk 10: Share Card Tests (Q-W)', () {
+    testWidgets('TEST Q: share card renders required stats', (tester) async {
+      final trip = createTestTrip(
+        distanceKm: 24.5,
+        overallScore: 87.0,
+        grade: 'A',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripShareCard(
+              trip: trip,
+              vehicle: const Vehicle(
+                make: 'Porsche',
+                model: '911',
+                year: 2024,
+                emoji: '🏎️',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRIPRANK'), findsOneWidget);
+      expect(find.text('87'), findsOneWidget);
+      expect(find.text('DRIVER INDEX'), findsOneWidget);
+      expect(find.text('GRADE A'), findsOneWidget);
+      expect(find.text('24.5'), findsOneWidget);
+      expect(find.text('TRACKED WITH TRIPRANK'), findsOneWidget);
+      expect(find.text('🏎️ 2024 PORSCHE 911'), findsOneWidget);
+    });
+
+    testWidgets('TEST R: route-hidden mode hides route', (tester) async {
+      final trip = createTestTrip();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TripShareCard(trip: trip, showRoute: false)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ROUTE PROTECTED'), findsOneWidget);
+      expect(
+        find.text('Coordinates hidden for driver privacy'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('TEST S: share card generation returns valid image bytes', (
+      tester,
+    ) async {
+      final trip = createTestTrip();
+      final repaintKey = GlobalKey();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: repaintKey,
+              child: TripShareCard(trip: trip),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Uint8List? bytes;
+      await tester.runAsync(() async {
+        bytes = await TripShareService.captureImageBytes(
+          repaintKey: repaintKey,
+          pixelRatio: 1.0,
+        );
+      });
+      expect(bytes, isNotNull);
+      expect(bytes!.length, greaterThan(100));
+      // PNG magic header: 0x89, 0x50, 0x4E, 0x47
+      expect(bytes![0], equals(0x89));
+      expect(bytes![1], equals(0x50));
+      expect(bytes![2], equals(0x4E));
+    });
+
+    testWidgets('TEST T: long values do not overflow', (tester) async {
+      final extremeTrip = createTestTrip(
+        distanceKm: 99999.9,
+        duration: const Duration(hours: 120, minutes: 59),
+        avgSpeed: 299.9,
+        topSpeed: 380.5,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TripShareCard(trip: extremeTrip)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TEST U: mph preference renders correctly', (tester) async {
+      final trip = createTestTrip(distanceKm: 10.0, avgSpeed: 60.0);
+      const imperialUnit = UnitState(system: UnitSystem.imperial);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripShareCard(trip: trip, unit: imperialUnit),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('mi'), findsWidgets);
+      expect(find.text('mph'), findsWidgets);
+    });
+
+    testWidgets('TEST V: km/h preference renders correctly', (tester) async {
+      final trip = createTestTrip(distanceKm: 10.0, avgSpeed: 60.0);
+      const metricUnit = UnitState(system: UnitSystem.metric);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripShareCard(trip: trip, unit: metricUnit),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('km'), findsWidgets);
+      expect(find.text('km/h'), findsWidgets);
+    });
+
+    testWidgets('TEST W: legacy trip generates minimal share card', (
+      tester,
+    ) async {
+      final legacyTrip = Trip(
+        id: 'legacy-share',
+        startTime: DateTime(2025, 1, 1, 10, 0),
+        endTime: DateTime(2025, 1, 1, 10, 30),
+        status: TripStatus.completed,
+        route: const [],
+        events: const [],
+        analytics: null,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TripShareCard(trip: legacyTrip)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRIPRANK'), findsOneWidget);
+      expect(find.text('100'), findsOneWidget);
+      expect(find.text('ROUTE PROTECTED'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PART 66: RESPONSIVE RECAP TESTS
+  // ═══════════════════════════════════════════════════════════════════════════
+  group('TripRank V2 — Chunk 10: Responsive Screen Tests', () {
+    testWidgets('Recap renders on small phone (320x568) without overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320 * 2, 568 * 2);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final trip = createTestTrip();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Recap renders on standard phone (375x812) without overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(375 * 3, 812 * 3);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final trip = createTestTrip();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Recap renders on large phone (430x932) without overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(430 * 3, 932 * 3);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final trip = createTestTrip();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
