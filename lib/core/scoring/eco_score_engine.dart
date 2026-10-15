@@ -141,14 +141,18 @@ class EcoScoreEngine {
     double braking,
   ) {
     final tips = <String>[];
-    if (accel < 70)
+    if (accel < 70) {
       tips.add('Accelerate more gently — smooth starts save fuel');
-    if (consistent < 70)
+    }
+    if (consistent < 70) {
       tips.add('Maintain a steady speed — avoid frequent speed changes');
-    if (moderate < 70)
+    }
+    if (moderate < 70) {
       tips.add('Stay in the 40-80 km/h range for optimal efficiency');
-    if (braking < 70)
+    }
+    if (braking < 70) {
       tips.add('Anticipate stops — gradual braking reduces waste');
+    }
     if (tips.isEmpty) tips.add('Great eco-driving! Keep up the smooth habits');
     return tips;
   }

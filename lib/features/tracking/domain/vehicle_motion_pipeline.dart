@@ -534,8 +534,9 @@ class VehicleMotionPipeline {
     final last = _lastEventTime[type];
     if (last != null) {
       if (raw.timestamp.difference(last).inMilliseconds <
-          config.eventCooldownMs)
+          config.eventCooldownMs) {
         return;
+      }
     }
 
     // ── GPS cross-check confidence adjustment ─────────────────────────────

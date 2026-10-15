@@ -84,6 +84,7 @@ void main() {
   final file = File(outputPath);
   file.parent.createSync(recursive: true);
   file.writeAsBytesSync(img.encodePng(image));
+  // ignore: avoid_print
   print('✓ App icon saved to $outputPath (${s}x$s)');
 }
 

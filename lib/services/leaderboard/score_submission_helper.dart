@@ -25,8 +25,9 @@ Future<void> submitScoreAfterTrip(dynamic ref, Trip trip) async {
     final prefs = await SharedPreferences.getInstance();
     final hide = prefs.getBool('settings_hide_from_leaderboards') ?? false;
     if (hide) {
-      if (kDebugMode)
+      if (kDebugMode) {
         debugPrint('submitScore skipped: hidden from leaderboards');
+      }
       return;
     }
 
@@ -49,8 +50,9 @@ Future<void> submitScoreAfterTrip(dynamic ref, Trip trip) async {
       return;
     }
 
-    if (kDebugMode)
+    if (kDebugMode) {
       debugPrint('submitScore: computing from ${analyticsList.length} trips');
+    }
 
     final driverScore = DriverScoringEngine.computeFromAnalytics(analyticsList);
 

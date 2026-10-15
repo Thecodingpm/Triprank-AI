@@ -62,8 +62,9 @@ class AppReviewService {
         }
       }
     } catch (e) {
-      if (kDebugMode)
+      if (kDebugMode) {
         debugPrint('AppReviewService.promptReviewIfEligible error: $e');
+      }
     }
   }
 

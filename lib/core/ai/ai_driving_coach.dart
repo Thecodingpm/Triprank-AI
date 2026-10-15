@@ -1020,8 +1020,9 @@ class AiDrivingCoach {
         }
       }
     }
-    if (weekAnalytics.isEmpty)
+    if (weekAnalytics.isEmpty) {
       return ['Start your first trip to get insights!'];
+    }
 
     final avgScore =
         weekAnalytics.map((t) => t.overallScore).reduce((a, b) => a + b) /
