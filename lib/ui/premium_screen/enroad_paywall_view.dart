@@ -616,21 +616,7 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                       child: _selectedPlan == 'annual'
                           ? Padding(
                               padding: const EdgeInsets.only(bottom: 10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.06),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(
-                                      alpha: 0.18,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
+                              child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Container(
@@ -664,8 +650,7 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                                     ),
                                   ],
                                 ),
-                              ),
-                            )
+                              )
                           : const SizedBox.shrink(),
                     ),
 
