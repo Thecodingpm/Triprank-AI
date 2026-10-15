@@ -6,8 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Returns true if the user agrees or if permission is already granted.
 Future<bool> showBackgroundLocationDisclosure(BuildContext context) async {
   bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-  if (!serviceEnabled)
+  if (!serviceEnabled) {
     return true; // Let the underlying service handle disabled GPS
+  }
 
   LocationPermission permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.always) {

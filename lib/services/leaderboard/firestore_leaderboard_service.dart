@@ -176,8 +176,9 @@ class FirestoreLeaderboardService {
         });
       }
     } catch (e) {
-      if (kDebugMode)
+      if (kDebugMode) {
         debugPrint('Leaderboard query composite index fallback: $e');
+      }
 
       // Resilient fallback: query collection and do filtering & sorting in memory
       Query fallbackQuery = _firestore.collection(_collection);

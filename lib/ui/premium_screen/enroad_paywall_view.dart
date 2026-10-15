@@ -41,12 +41,15 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
     'assets/images/paywall/screenshot_stats.png',
     'assets/images/paywall/screenshot_live.png',
   ];
-  // Matches the screenshots' own pixel dimensions (923x2000) so frames
-  // never crop or leave blank bars around them.
-  static const double _screenshotAspectRatio = 923 / 2000;
-  // The rank & stats shots have their iOS status bar (time/battery) cropped
-  // off (923x1850), so they get their own, slightly shorter aspect ratio.
-  static const double _croppedScreenshotAspectRatio = 923 / 1850;
+  // Matches the live-trip screenshot's own pixel dimensions, status bar AND
+  // header row (with its own settings icon) cropped off (923x1700) so only
+  // plain stat content ever peeks out — never a stray icon.
+  static const double _screenshotAspectRatio = 923 / 1700;
+  // Dashboard, rank & stats are user-supplied, pre-cropped shots — each at
+  // its own exact pixel size, so each gets its own aspect ratio.
+  static const double _dashboardAspectRatio = 983 / 2000;
+  static const double _rankAspectRatio = 972 / 2000;
+  static const double _statsAspectRatio = 967 / 2000;
 
   final List<_PaywallSlide> _slides = const [
     _PaywallSlide(
@@ -234,6 +237,14 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
     final saving = comparable
         ? ((1 - annualPrice / (monthlyPrice * 12)) * 100).floor().clamp(1, 99)
         : 67;
+    // Show the annual plan as its per-month equivalent (the actual yearly
+    // charge goes in the smaller subtext below) — a lump "$39.99/yr" reads
+    // as expensive next to "$9.99/mo"; "$3.33/mo" reads as the cheaper plan
+    // it actually is.
+    final currencySymbol =
+        RegExp(r'^[^0-9]+').firstMatch(annualPriceStr)?.group(0) ?? '\$';
+    final annualMonthlyEquivalentStr =
+        '$currencySymbol${(annualPrice / 12).toStringAsFixed(2)}';
     final billingSubtext = _selectedPlan == 'annual'
         ? 'Billed as $annualPriceStr / year · Cancel anytime'
         : 'Billed as $monthlyPriceStr / month · Cancel anytime';
@@ -374,8 +385,12 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                       // Fanned screenshot showcase — four shots shown at
                       // once, sized to fill the width edge-to-edge (no dead
                       // space on the sides) with a soft glow behind them.
+                      // Height must comfortably fit the tallest card (the
+                      // centered dashboard shot, ~358 tall at this width) or
+                      // it gets centered-and-clipped top+bottom by its own
+                      // box, which read as "cut off at the top".
                       SizedBox(
-                        height: 326,
+                        height: 372,
                         child: Stack(
                           alignment: Alignment.center,
                           // Rotated side cards paint slightly outside their
@@ -398,9 +413,12 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                               ),
                             ),
                             // Peeking fourth shot — the live-trip map glow.
+                            // Tucked further behind the stats card (its own
+                            // header/icon row is cropped off) so it never
+                            // pokes out as a stray icon above the deck.
                             Positioned(
-                              right: 26,
-                              top: 18,
+                              right: 36,
+                              top: 40,
                               child: Transform.rotate(
                                 angle: 0.26,
                                 child: _FramedScreenshot(
@@ -410,34 +428,38 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                                 ),
                               ),
                             ),
+                            // Side cards: identical width/aspect/top/angle
+                            // magnitude (mirrored) so the two sit at exactly
+                            // the same height — only the sign of the angle
+                            // and left/right differ.
                             Positioned(
-                              left: 16,
-                              top: 30,
+                              left: 11,
+                              top: 33,
                               child: Transform.rotate(
-                                angle: -0.10,
+                                angle: -0.07,
                                 child: _FramedScreenshot(
                                   asset: _screenshotAssets[1],
-                                  width: 140,
-                                  aspectRatio: _croppedScreenshotAspectRatio,
+                                  width: 148,
+                                  aspectRatio: _rankAspectRatio,
                                 ),
                               ),
                             ),
                             Positioned(
-                              right: 16,
-                              top: 30,
+                              right: 11,
+                              top: 33,
                               child: Transform.rotate(
-                                angle: 0.10,
+                                angle: 0.07,
                                 child: _FramedScreenshot(
                                   asset: _screenshotAssets[2],
-                                  width: 140,
-                                  aspectRatio: _croppedScreenshotAspectRatio,
+                                  width: 148,
+                                  aspectRatio: _statsAspectRatio,
                                 ),
                               ),
                             ),
                             _FramedScreenshot(
                               asset: _screenshotAssets[0],
                               width: 176,
-                              aspectRatio: _screenshotAspectRatio,
+                              aspectRatio: _dashboardAspectRatio,
                               elevated: true,
                             ),
                           ],
@@ -679,6 +701,7 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                           title: 'MONTHLY',
                           price: monthlyPriceStr,
                           period: '/mo',
+                          subtext: 'Billed monthly',
                           badge: null,
                           isSelected: _selectedPlan == 'monthly',
                           onTap: () {
@@ -689,8 +712,9 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                         const SizedBox(width: 10),
                         _SideBySidePricingCard(
                           title: 'ANNUAL',
-                          price: annualPriceStr,
-                          period: '/yr',
+                          price: annualMonthlyEquivalentStr,
+                          period: '/mo',
+                          subtext: '$annualPriceStr billed yearly',
                           badge: saving > 0 ? 'SAVE $saving%' : null,
                           isSelected: _selectedPlan == 'annual',
                           onTap: () {
@@ -913,6 +937,7 @@ class _SideBySidePricingCard extends StatelessWidget {
   final String title;
   final String price;
   final String period;
+  final String subtext;
   final String? badge;
   final bool isSelected;
   final VoidCallback onTap;
@@ -921,6 +946,7 @@ class _SideBySidePricingCard extends StatelessWidget {
     required this.title,
     required this.price,
     required this.period,
+    required this.subtext,
     this.badge,
     required this.isSelected,
     required this.onTap,
@@ -1050,6 +1076,19 @@ class _SideBySidePricingCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subtext,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: isSelected
+                      ? Colors.black.withValues(alpha: 0.4)
+                      : Colors.white.withValues(alpha: 0.35),
+                ),
               ),
             ],
           ),

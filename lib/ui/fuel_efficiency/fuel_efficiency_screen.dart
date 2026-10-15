@@ -57,13 +57,16 @@ class _FuelData {
     final monthlyCost = (avg / 100) * 1000 * 1.5;
 
     final tips = <String>[];
-    if (avg > 9)
+    if (avg > 9) {
       tips.add('Your fuel consumption is high — try gentler acceleration');
+    }
     if (avg > 8) tips.add('Reduce highway speed to 100-110 km/h to save fuel');
-    if (worst - best > 3)
+    if (worst - best > 3) {
       tips.add('Your efficiency varies a lot — aim for consistency');
-    if (avg <= 7)
+    }
+    if (avg <= 7) {
       tips.add('Excellent efficiency! Your driving habits save fuel');
+    }
 
     final recent = vals.length > 10 ? vals.sublist(vals.length - 10) : vals;
 

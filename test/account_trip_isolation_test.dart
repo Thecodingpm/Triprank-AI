@@ -13,7 +13,7 @@ import 'cloud_trip_storage_test.dart' show InMemoryCloudTripStorageAdapter;
 
 class DelayedTripRepository extends TripRepository {
   final Completer<List<Trip>> pending = Completer<List<Trip>>();
-  DelayedTripRepository(String uid) : super.forUser(uid);
+  DelayedTripRepository(String super.uid) : super.forUser();
   @override
   Future<List<Trip>> getAllTrips({
     int? limit,
@@ -47,7 +47,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      final subscription = container.listen(tripHistoryProvider, (_, __) {});
+      final subscription = container.listen(tripHistoryProvider, (_, _) {});
       addTearDown(subscription.close);
       final oldNotifier = container.read(tripHistoryProvider.notifier);
       container.read(owner.notifier).state = bob;

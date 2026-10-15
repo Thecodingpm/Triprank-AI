@@ -73,8 +73,8 @@ class LiveBattleRepository {
       'speed': speed,
       'distance': distance,
       'score': score,
-      if (lat != null) 'lat': lat,
-      if (lng != null) 'lng': lng,
+      'lat': ?lat,
+      'lng': ?lng,
     });
   }
 
