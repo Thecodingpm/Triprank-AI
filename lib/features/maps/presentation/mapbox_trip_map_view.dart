@@ -79,7 +79,6 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
   Offset? _freeMarkerPixel;
   final Map<String, Offset> _customMarkerPixels = {};
   bool _isUpdatingMarkers = false;
-  bool _isGesturing = false;
 
   @override
   void initState() {
@@ -116,12 +115,12 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       _pendingMarkerUpdate = true;
       return;
     }
-    // While the user is actively panning/zooming, the native gesture already
-    // drives smooth rendering of the base map; throttle marker-position
-    // rebuilds more aggressively so they don't compete with it for frame time.
-    final throttle = _isGesturing
-        ? const Duration(milliseconds: 50)
-        : const Duration(milliseconds: 16);
+    // Custom markers are Flutter overlays reprojected from lat/lng on every
+    // camera event, so they must keep pace with the native map's own
+    // frame rate during a pan/zoom gesture or they visibly lag behind it.
+    // Previously this throttled to 50ms (20fps) while gesturing, which is
+    // what made markers look glitchy/laggy during fast pans.
+    const throttle = Duration(milliseconds: 16);
     _throttleTimer = Timer(throttle, () {
       if (!mounted) return;
       _updateFreeMarkerPosition();
@@ -280,13 +279,10 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
               behavior: HitTestBehavior.translucent,
               onPointerDown: (_) {
                 if (widget.theme.isInteractive) {
-                  _isGesturing = true;
                   widget.adapter.stopFollowing();
                   widget.onGesture?.call();
                 }
               },
-              onPointerUp: (_) => _isGesturing = false,
-              onPointerCancel: (_) => _isGesturing = false,
               child: mb.MapWidget(
                 key: const ValueKey('triprank_mapbox_map'),
                 styleUri: widget.styleUri ?? widget.theme.darkStyleUri,
