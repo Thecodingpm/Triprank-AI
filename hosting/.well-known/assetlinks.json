@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.trippulse.triprank",
+      "sha256_cert_fingerprints": [
+        "2A:63:EF:0F:78:7A:27:6A:B9:86:B0:F2:50:A6:C5:68:B2:4F:C7:92:13:A1:8B:42:37:BD:04:E8:16:14:40:64",
+        "53:34:E3:E5:6C:03:91:D3:1A:8D:A1:04:DE:B3:7D:86:7A:C9:A7:3F:17:25:2B:EF:5D:25:F9:08:B5:1A:D4:2C"
+      ]
+    }
+  }
+]

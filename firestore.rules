@@ -1,0 +1,265 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function profileFields() {
+      return ['displayName', 'displayNameLower', 'avatarId', 'city', 'state',
+        'country', 'countryCode', 'region', 'vehicle', 'vehicleType',
+        'email', 'linkedAt', 'provider', 'createdAt', 'updatedAt', 'fcmToken',
+        'lastTokenUpdate', 'setupDone', 'schemaVersion', 'account', 'lastSeenAt',
+        'mapPin'];
+    }
+    function validAccount(uid) {
+      return !request.resource.data.keys().hasAny(['account'])
+        || (request.resource.data.account is map
+          && request.resource.data.account.uid == uid
+          && request.resource.data.account.isAnonymous is bool
+          && request.resource.data.account.providerIds is list);
+    }
+    function boardProfileFields() {
+      return ['userId', 'displayName', 'avatarId', 'city', 'state', 'country',
+        'countryCode', 'region', 'vehicle', 'vehicleEmoji', 'updatedAt'];
+    }
+    function nameOwned(data, uid) {
+      return data.get('userId', '') == uid || uid in data.get('legacyOwners', []);
+    }
+    function reservedName(uid) {
+      let data = request.resource.data;
+      return data.displayName is string
+        && data.displayName.matches('^[a-zA-Z0-9_. -]{4,20}$')
+        && data.displayNameLower == data.displayName.lower()
+        && nameOwned(getAfter(/databases/$(database)/documents/usernames/$(data.displayNameLower)).data, uid);
+    }
+    function oldNameReleased(uid) {
+      let old = resource.data.get('displayName', '').trim().lower();
+      return old == '' || old == request.resource.data.displayNameLower
+        || !existsAfter(/databases/$(database)/documents/usernames/$(old))
+        || !nameOwned(getAfter(/databases/$(database)/documents/usernames/$(old)).data, uid);
+    }
+    match /config/username_registry {
+      allow get: if signedIn();
+      allow write, list: if false;
+    }
+    match /usernames/{name} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && get(/databases/$(database)/documents/config/username_registry).data.ready == true
+        && request.resource.data.keys().hasOnly(['userId'])
+        && request.resource.data.userId == request.auth.uid
+        && (!exists(/databases/$(database)/documents/usernames/$(name)) || resource.data.userId == request.auth.uid)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayNameLower == name;
+      // Legacy reservations are server-created only. Clients may remove their
+      // own membership on rename, never add an owner or erase someone else.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.get('legacyOwners', [])
+        && request.resource.data.keys().hasOnly(['legacyOwners'])
+        && request.resource.data.legacyOwners.toSet() == resource.data.legacyOwners.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.legacyOwners.size() == resource.data.legacyOwners.size() - 1
+        && request.resource.data.legacyOwners.size() > 0
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayNameLower != name;
+      allow delete: if signedIn()
+        && (resource.data.get('userId', '') == request.auth.uid
+          || resource.data.get('legacyOwners', []) == [request.auth.uid])
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayNameLower != name;
+    }
+    match /users/{uid} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validAccount(uid)
+        && request.resource.data.keys().hasOnly(profileFields())
+        && (!request.resource.data.keys().hasAny(['displayName', 'displayNameLower']) || reservedName(uid));
+      allow update: if owner(uid) && validAccount(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields())
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName', 'displayNameLower'])
+          || (reservedName(uid) && oldNameReleased(uid)));
+      allow delete: if false;
+      match /trips/{tripId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && request.resource.data.userId == uid
+          && request.resource.data.id == tripId;
+      }
+      match /friends/{friendUid} {
+        allow read: if owner(uid);
+        allow write: if false;
+      }
+      match /blocks/{blockedUid} {
+        allow read: if owner(uid);
+        allow create: if owner(uid)
+          && blockedUid != uid
+          && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+          && request.resource.data.uid == blockedUid;
+        allow delete: if owner(uid);
+        allow update: if false;
+      }
+    }
+    function pairMembers(data) {
+      return data.participants is list
+        && data.participants.size() == 2
+        && data.fromUid in data.participants
+        && data.toUid in data.participants
+        && data.fromUid != data.toUid;
+    }
+    function acceptedFriendshipAt(pairId, firstUid, secondUid) {
+      return exists(/databases/$(database)/documents/friendships/$(pairId))
+        && get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted'
+        && firstUid in get(/databases/$(database)/documents/friendships/$(pairId)).data.participants
+        && secondUid in get(/databases/$(database)/documents/friendships/$(pairId)).data.participants;
+    }
+    function acceptedFriends(firstUid, secondUid) {
+      return firstUid != secondUid
+        && (
+          acceptedFriendshipAt(firstUid + '_' + secondUid, firstUid, secondUid)
+          || acceptedFriendshipAt(secondUid + '_' + firstUid, firstUid, secondUid)
+        );
+    }
+    function neitherUserBlocked(firstUid, secondUid) {
+      return !exists(/databases/$(database)/documents/users/$(firstUid)/blocks/$(secondUid))
+        && !exists(/databases/$(database)/documents/users/$(secondUid)/blocks/$(firstUid));
+    }
+    function validPresence(data, uid) {
+      return data.keys().hasOnly([
+          'uid', 'latitude', 'longitude', 'heading', 'speedKmh',
+          'visibleTo', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
+        && data.longitude is number
+        && data.longitude >= -180
+        && data.longitude <= 180
+        && data.heading is number
+        && data.heading >= 0
+        && data.heading <= 360
+        && data.speedKmh is number
+        && data.speedKmh >= 0
+        && data.speedKmh <= 500
+        && data.visibleTo is list
+        && data.visibleTo.size() <= 100
+        && !(uid in data.visibleTo)
+        && data.updatedAt == request.time;
+    }
+    function ownPublicProfile(profile) {
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return profile is map
+        && profile.keys().hasOnly(['uid', 'displayName', 'avatarId'])
+        && profile.uid == request.auth.uid
+        && profile.displayName == user.displayName
+        && profile.avatarId == user.avatarId;
+    }
+    function validInviteFriendship(data) {
+      let invite = get(/databases/$(database)/documents/friend_invites/$(data.inviteId)).data;
+      return data.keys().hasOnly([
+          'fromUid', 'toUid', 'participants', 'fromProfile', 'toProfile',
+          'status', 'source', 'inviteId', 'createdAt', 'updatedAt'
+        ])
+        && pairMembers(data)
+        && data.status == 'accepted'
+        && data.source == 'invite_link'
+        && data.toUid == request.auth.uid
+        && invite.ownerUid == data.fromUid
+        && invite.expiresAt > request.time
+        && data.fromProfile == invite.ownerProfile
+        && ownPublicProfile(data.toProfile)
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/blocks/$(data.fromUid))
+        && !exists(/databases/$(database)/documents/users/$(data.fromUid)/blocks/$(request.auth.uid));
+    }
+    match /friendships/{pairId} {
+      allow get: if signedIn()
+        && (!exists(/databases/$(database)/documents/friendships/$(pairId))
+          || request.auth.uid in resource.data.participants);
+      allow list: if signedIn() && request.auth.uid in resource.data.participants;
+      allow create: if signedIn()
+        && (
+          (
+            request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'participants', 'fromProfile', 'toProfile', 'status', 'createdAt', 'updatedAt'])
+            && pairMembers(request.resource.data)
+            && request.resource.data.fromUid == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && ownPublicProfile(request.resource.data.fromProfile)
+            && request.resource.data.toProfile.uid == request.resource.data.toUid
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/blocks/$(request.resource.data.toUid))
+            && !exists(/databases/$(database)/documents/users/$(request.resource.data.toUid)/blocks/$(request.auth.uid))
+          )
+          || validInviteFriendship(request.resource.data)
+        );
+      allow update: if signedIn()
+        && resource.data.status == 'pending'
+        && resource.data.toUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'toProfile', 'updatedAt'])
+        && request.resource.data.status == 'accepted'
+        && ownPublicProfile(request.resource.data.toProfile)
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/blocks/$(resource.data.fromUid))
+        && !exists(/databases/$(database)/documents/users/$(resource.data.fromUid)/blocks/$(request.auth.uid));
+      allow delete: if signedIn() && request.auth.uid in resource.data.participants;
+    }
+    match /live_presence/{uid} {
+      allow get: if signedIn()
+        && (
+          request.auth.uid == uid
+          || (
+            acceptedFriends(uid, request.auth.uid)
+            && neitherUserBlocked(uid, request.auth.uid)
+          )
+        );
+      // Firestore cannot securely prove a separate relationship document for
+      // every unknown result in a collection query. Clients subscribe to the
+      // known document IDs obtained from accepted friendships instead.
+      allow list: if false;
+      allow create: if owner(uid)
+        && validPresence(request.resource.data, uid);
+      allow update: if owner(uid)
+        && resource.data.uid == uid
+        && validPresence(request.resource.data, uid);
+      allow delete: if owner(uid);
+    }
+    function driveTogetherMember(sessionId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/driveTogetherSessions/$(sessionId))
+        && request.auth.uid in get(/databases/$(database)/documents/driveTogetherSessions/$(sessionId)).data.participantIds;
+    }
+    match /driveTogetherSessions/{sessionId} {
+      allow get: if driveTogetherMember(sessionId);
+      allow list: if signedIn() && request.auth.uid in resource.data.participantIds;
+      allow write: if false;
+      match /participants/{participantUid} {
+        allow read: if driveTogetherMember(sessionId);
+        allow write: if false;
+      }
+    }
+    match /leaderboard/{uid} {
+      allow read: if signedIn();
+      allow create: if owner(uid) && request.resource.data.keys().hasOnly(boardProfileFields())
+        && request.resource.data.get('userId', uid) == uid;
+      allow update: if owner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(boardProfileFields())
+        && request.resource.data.get('userId', uid) == uid;
+      allow delete: if owner(uid);
+    }
+    match /premium_grants/{uid} { allow read: if owner(uid); allow write: if false; }
+    match /friend_invites/{inviteId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'ownerProfile', 'createdAt', 'expiresAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && ownPublicProfile(request.resource.data.ownerProfile);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow update: if false;
+    }
+    match /driver_battles/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow write: if false;
+    }
+    match /live_battles/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow write: if false;
+    }
+    // Promo codes, redemptions, legacy referral records, and store mirrors are server-only.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "triprank-backend",
+  "version": "1.0.0",
+  "description": "TripRank Trusted Backend on Cloudflare Workers",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test --import tsx test/*.test.ts",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "keywords": ["triprank", "cloudflare", "worker", "drive-together"],
+  "author": "TripRank",
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240923.0",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.2",
+    "wrangler": "^4.86.0"
+  }
+}

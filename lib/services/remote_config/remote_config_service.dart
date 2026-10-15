@@ -1,0 +1,90 @@
+import 'package:firebase_remote_config/firebase_remote_config.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Controls an in-app popup from the Firebase Remote Config console.
+///
+/// Keys to set in Firebase Console → Remote Config:
+///   popup_enabled     (boolean) – whether to show the popup
+///   popup_title       (string)  – headline text
+///   popup_body        (string)  – body / description text
+///   popup_cta         (string)  – button label  (leave empty to hide button)
+///   popup_cta_action  (string)  – 'url' | 'link_google' | 'go_premium'
+///   popup_cta_url     (string)  – URL opened when action='url'
+///   popup_id          (string)  – unique ID; popup only shows once per ID
+class RemoteConfigPopup {
+  final bool enabled;
+  final String title;
+  final String body;
+  final String cta;
+  final String ctaAction; // 'url' | 'link_google' | 'go_premium'
+  final String ctaUrl;
+  final String id;
+
+  const RemoteConfigPopup({
+    required this.enabled,
+    required this.title,
+    required this.body,
+    required this.cta,
+    required this.ctaAction,
+    required this.ctaUrl,
+    required this.id,
+  });
+
+  bool get hasButton => cta.isNotEmpty;
+}
+
+class RemoteConfigService {
+  final FirebaseRemoteConfig _config;
+
+  RemoteConfigService(this._config);
+
+  static Future<RemoteConfigService> create() async {
+    final config = FirebaseRemoteConfig.instance;
+
+    // Defaults shown while fetch is in progress / fails
+    await config.setDefaults({
+      'popup_enabled': false,
+      'popup_title': '',
+      'popup_body': '',
+      'popup_cta': '',
+      'popup_cta_action': 'url',
+      'popup_cta_url': '',
+      'popup_id': '',
+    });
+
+    // Fetch & activate with a 2-hour cache (30s in debug)
+    await config.setConfigSettings(
+      RemoteConfigSettings(
+        fetchTimeout: const Duration(seconds: 15),
+        minimumFetchInterval: kDebugMode
+            ? Duration.zero
+            : const Duration(hours: 2),
+      ),
+    );
+
+    try {
+      await config.fetchAndActivate();
+    } catch (e) {
+      debugPrint('RemoteConfig fetch failed (using cached/defaults): $e');
+    }
+
+    return RemoteConfigService(config);
+  }
+
+  RemoteConfigPopup get popup => RemoteConfigPopup(
+    enabled: _config.getBool('popup_enabled'),
+    title: _config.getString('popup_title'),
+    body: _config.getString('popup_body'),
+    cta: _config.getString('popup_cta'),
+    ctaAction: _config.getString('popup_cta_action').isEmpty
+        ? 'url'
+        : _config.getString('popup_cta_action'),
+    ctaUrl: _config.getString('popup_cta_url'),
+    id: _config.getString('popup_id'),
+  );
+}
+
+final remoteConfigServiceProvider = FutureProvider<RemoteConfigService>((ref) {
+  return RemoteConfigService.create();
+});

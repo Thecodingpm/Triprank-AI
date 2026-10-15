@@ -1,0 +1,114 @@
+{
+  "project_info": {
+    "project_number": "380894413223",
+    "project_id": "triprank-46696",
+    "storage_bucket": "triprank-46696.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:380894413223:android:e0f582aa5f8dc91549f682",
+        "android_client_info": {
+          "package_name": "com.trippulse.triprank"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "380894413223-ho4upf5glg9u32h4e1kptk7o08udce51.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trippulse.triprank",
+            "certificate_hash": "98ffeb2b43582b6e4b82683254275e4eab9c3a40"
+          }
+        },
+        {
+          "client_id": "380894413223-n4j2am909ehs83529utlfu3a200nf1o0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trippulse.triprank",
+            "certificate_hash": "42a8c541d8bcea61bbb0a5164c45f07c393c038b"
+          }
+        },
+        {
+          "client_id": "380894413223-rl69053r3hcgq59pldo7iia3upli77j9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trippulse.triprank",
+            "certificate_hash": "b3cc31b009a8108415ec6f7cebfcbd5d3249dec9"
+          }
+        },
+        {
+          "client_id": "380894413223-trhd122o2kbc54utdfqeo1r514b0uts4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEFv5hrVyrL9xIUqopZwnWpFBvbUzHrO8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "380894413223-trhd122o2kbc54utdfqeo1r514b0uts4.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "380894413223-4dg0shkuda7vo59c13v75e2u2r0bpgdc.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.trippulse.tripPulseAi"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:380894413223:android:2baf27967007140f49f682",
+        "android_client_info": {
+          "package_name": "om.trippulse.triprank"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "380894413223-7kcanng706e46726kbf1kccil7fomkdv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "om.trippulse.triprank",
+            "certificate_hash": "98ffeb2b43582b6e4b82683254275e4eab9c3a40"
+          }
+        },
+        {
+          "client_id": "380894413223-trhd122o2kbc54utdfqeo1r514b0uts4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEFv5hrVyrL9xIUqopZwnWpFBvbUzHrO8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "380894413223-trhd122o2kbc54utdfqeo1r514b0uts4.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "380894413223-4dg0shkuda7vo59c13v75e2u2r0bpgdc.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.trippulse.tripPulseAi"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

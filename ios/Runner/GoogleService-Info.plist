@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>380894413223-4dg0shkuda7vo59c13v75e2u2r0bpgdc.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.380894413223-4dg0shkuda7vo59c13v75e2u2r0bpgdc</string>
+	<key>API_KEY</key>
+	<string>AIzaSyDhl6jesUlLtEFKjfkbOnB7Y2BYAr4bcCI</string>
+	<key>GCM_SENDER_ID</key>
+	<string>380894413223</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.trippulse.tripPulseAi</string>
+	<key>PROJECT_ID</key>
+	<string>triprank-46696</string>
+	<key>STORAGE_BUCKET</key>
+	<string>triprank-46696.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false/>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false/>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true/>
+	<key>IS_GCM_ENABLED</key>
+	<true/>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true/>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:380894413223:ios:56e54e757d02cfeb49f682</string>
+</dict>
+</plist>

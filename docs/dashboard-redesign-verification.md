@@ -1,0 +1,11 @@
+# Dashboard redesign — 2026-10-09
+
+Implemented the approved second monochrome concept, retaining the existing left profile/avatar header instead of a TripRank wordmark. Removed the large arc/carousel and grid background. Dashboard now has a compact score, a real recent-trip score trend (only when at least two scored trips exist), trips/distance/streak, latest completed trip map, white Start trip action, and a quiet battle row. Trips is removed from the visible tab bar; Friends/Rank/You retain their original route branches. History remains available from Latest drive.
+
+Latest geometry is loaded from the account-scoped repository and lazy cloud route restore. Saved map preview uses the existing legacy dark tile renderer with a white route and no live location tracking. No-trip/loading/error/missing-route states do not invent scores or trips. Units follow the saved preference. Active-drive view and location-permission flow are preserved. Driver stats reset with the account repository and refresh when a drive finishes.
+
+Verification: four widget tests passed in `/tmp/triprank-dashboard-verify`: four-tab destination mapping, Start trip callback and empty states at 320×568 and 393×852, and missing-route accessibility. Rendered the actual latest-trip fallback layout with real fonts to `/tmp/triprank-dashboard-render.png` and inspected it. These tests used a temporary local source copy because macOS file-provider locks stalled native build hooks in the Documents workspace. Targeted source analysis was run separately in the workspace.
+
+Android native map/full-motion verification remains unconfirmed: no device connected, the configured emulator system image is missing. The attempted APK build was stopped after generated native build hooks stalled on macOS file-provider locks. Do not treat this as a verified Play release APK. The [Appllama skill](/Users/ahmadmuaaz/.agents/skills/appllama-app-design-skill/SKILL.md)'s requirement is: “A screen does not exist until you have seen it running.” Widget rendering validates layout and interaction callbacks, not native map networking, on-device frame rate or complete recording/navigation motion.
+
+Targeted analysis found no errors or warnings; the final unnecessary test import was removed.
