@@ -41,9 +41,10 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
     'assets/images/paywall/screenshot_stats.png',
     'assets/images/paywall/screenshot_live.png',
   ];
-  // Matches the live-trip screenshot's own pixel dimensions, status bar
-  // cropped off (923x1850), so its frame never crops or leaves blank bars.
-  static const double _screenshotAspectRatio = 923 / 1850;
+  // Matches the live-trip screenshot's own pixel dimensions, status bar AND
+  // header row (with its own settings icon) cropped off (923x1700) so only
+  // plain stat content ever peeks out — never a stray icon.
+  static const double _screenshotAspectRatio = 923 / 1700;
   // Dashboard, rank & stats are user-supplied, pre-cropped shots — each at
   // its own exact pixel size, so each gets its own aspect ratio.
   static const double _dashboardAspectRatio = 983 / 2000;
@@ -412,9 +413,12 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                               ),
                             ),
                             // Peeking fourth shot — the live-trip map glow.
+                            // Tucked further behind the stats card (its own
+                            // header/icon row is cropped off) so it never
+                            // pokes out as a stray icon above the deck.
                             Positioned(
-                              right: 26,
-                              top: 18,
+                              right: 36,
+                              top: 40,
                               child: Transform.rotate(
                                 angle: 0.26,
                                 child: _FramedScreenshot(
