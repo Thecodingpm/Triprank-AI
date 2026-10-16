@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_progress.dart';
+import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 
 /// Destination map beacon for shared Drive Together sessions.
 class DestinationMapPin extends StatelessWidget {
@@ -92,6 +93,7 @@ class _PinTipPainter extends CustomPainter {
 /// Live map pin for a Drive Together participant.
 class GroupParticipantPin extends StatelessWidget {
   final String name;
+  final String avatarId;
   final DriveTogetherParticipantState state;
   final PresenceFreshness freshness;
   final double? speedKmh;
@@ -100,6 +102,7 @@ class GroupParticipantPin extends StatelessWidget {
   const GroupParticipantPin({
     super.key,
     required this.name,
+    required this.avatarId,
     required this.state,
     required this.freshness,
     this.speedKmh,
@@ -142,6 +145,13 @@ class GroupParticipantPin extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ClipOval(
+                  child: Opacity(
+                    opacity: isStale ? 0.5 : 1,
+                    child: AvatarImage(avatarId: avatarId, size: 16),
+                  ),
+                ),
+                const SizedBox(width: 5),
                 Text(
                   name,
                   style: TextStyle(
