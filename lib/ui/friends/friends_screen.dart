@@ -1480,12 +1480,12 @@ class _MapFriendPin extends StatelessWidget {
               color: const Color(0xFF14161C).withValues(alpha: 0.95),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: friend.avatarColor.withValues(alpha: 0.7),
+                color: const Color(0xFF4ADE80).withValues(alpha: 0.7),
                 width: 1,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: friend.avatarColor.withValues(alpha: 0.3),
+                  color: const Color(0xFF4ADE80).withValues(alpha: 0.3),
                   blurRadius: 10,
                   spreadRadius: 1,
                 ),
@@ -1503,10 +1503,10 @@ class _MapFriendPin extends StatelessWidget {
                 const SizedBox(width: 5),
                 Text(
                   friend.name,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w900,
-                    color: friend.avatarColor,
+                    color: Colors.white,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1515,7 +1515,7 @@ class _MapFriendPin extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: Color(0xFF4ADE80),
                   ),
                 ),
               ],
@@ -1528,7 +1528,7 @@ class _MapFriendPin extends StatelessWidget {
             height: 10,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: friend.avatarColor,
+              color: const Color(0xFF4ADE80),
               border: Border.all(color: Colors.black, width: 2),
             ),
           ),
