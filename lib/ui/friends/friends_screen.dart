@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
+import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
@@ -27,6 +28,7 @@ import 'package:trip_pulse_ai/ui/friends/widgets/map_identity_sheet.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/map_reactions_overlay.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/drive_together_panel.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
+import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -193,6 +195,19 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
       _mapController?.updateLocationPuckIdentity(_pinIdentity);
       _loadProfile();
     }
+  }
+
+  void _toggleGhostMode() {
+    HapticFeedback.mediumImpact();
+    final next = !ref.read(ghostModeProvider);
+    ref.read(ghostModeProvider.notifier).setEnabled(next);
+    showAppToast(
+      context,
+      message: next
+          ? 'Ghost Mode on — your location is hidden from friends'
+          : 'Ghost Mode off — friends can see you while driving',
+      icon: next ? Icons.gps_off_rounded : Icons.gps_fixed_rounded,
+    );
   }
 
   void _recenterMap() {
@@ -544,6 +559,16 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
                       bearing: heading,
                       onTap: _alignMapToHeading,
                     ),
+                  ),
+
+                  const SizedBox(width: 10),
+
+                  // Top-Right: Ghost Mode — privacy-critical, so it lives
+                  // here in addition to Profile > Privacy rather than only
+                  // being reachable through a settings menu.
+                  _GhostModeMapButton(
+                    enabled: ref.watch(ghostModeProvider),
+                    onTap: _toggleGhostMode,
                   ),
 
                   const SizedBox(width: 10),
@@ -1543,6 +1568,54 @@ class _MapFriendPin extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // Floating Circular Action Button
 // ─────────────────────────────────────────────────────────────────────────────
+
+class _GhostModeMapButton extends StatelessWidget {
+  final bool enabled;
+  final VoidCallback onTap;
+
+  const _GhostModeMapButton({required this.enabled, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    // Unmistakably different when active — this hides your live location
+    // from friends, so it shouldn't be possible to leave on by accident.
+    const activeColor = Color(0xFFB978FF);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: enabled
+              ? activeColor.withValues(alpha: 0.22)
+              : const Color(0xFF14161B).withValues(alpha: 0.92),
+          border: Border.all(
+            color: enabled
+                ? activeColor
+                : Colors.white.withValues(alpha: 0.12),
+            width: enabled ? 1.4 : 0.8,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: enabled
+                  ? activeColor.withValues(alpha: 0.45)
+                  : Colors.black.withValues(alpha: 0.4),
+              blurRadius: enabled ? 14 : 10,
+              spreadRadius: enabled ? 1 : 0,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Icon(
+          enabled ? Icons.gps_off_rounded : Icons.gps_fixed_rounded,
+          color: enabled ? activeColor : Colors.white,
+          size: 20,
+        ),
+      ),
+    );
+  }
+}
 
 class _CircleFloatingButton extends StatelessWidget {
   final IconData icon;
