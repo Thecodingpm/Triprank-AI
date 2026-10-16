@@ -32,7 +32,7 @@ import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Friends Screen — Fullscreen Map + Floating Draggable Sheet (Wheelz-style)
 // Dark automotive map, heading radar beam, friends live speed pins,
-// and high-converting "Invite friends for free pro 🔗" viral loop.
+// and an "Invite friends 🔗" link-sharing loop.
 // ─────────────────────────────────────────────────────────────────────────────
 
 @visibleForTesting
@@ -306,7 +306,26 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
   Future<void> _handleInviteShare() async {
     HapticFeedback.mediumImpact();
-    final token = await ref.read(friendServiceProvider).createInviteToken();
+
+    final String token;
+    try {
+      token = await ref.read(friendServiceProvider).createInviteToken();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF1E2128),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              userFriendlyErrorMessage(error),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     final inviteLink = 'https://triprank-46696.web.app/c/$token';
     final shareText =
         'Join me on TripRank and see our drives on the live map: $inviteLink';
@@ -1017,7 +1036,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
         const SizedBox(height: 26),
 
-        // Primary Sleek Graphite Gray Pill CTA: Invite friends for free pro 🔗
+        // Primary Sleek Graphite Gray Pill CTA: Invite friends 🔗
         GestureDetector(
           onTap: _handleInviteShare,
           child: Container(
@@ -1043,7 +1062,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Invite friends for free pro',
+                    'Invite friends',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
@@ -1475,6 +1494,13 @@ class _MapFriendPin extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ClipOval(
+                  child: AvatarImage(
+                    avatarId: friend.profile?.avatarId ?? 'img1',
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 5),
                 Text(
                   friend.name,
                   style: TextStyle(
@@ -1879,13 +1905,13 @@ class _OwnLocationHeadingArrow extends StatelessWidget {
   );
 }
 
-class _LocationStateBanner extends StatelessWidget {
+class _LocationStateBanner extends ConsumerWidget {
   final SocialLocationState state;
 
   const _LocationStateBanner({required this.state});
 
   @override
-  Widget build(BuildContext context) => Align(
+  Widget build(BuildContext context, WidgetRef ref) => Align(
     alignment: Alignment.topCenter,
     child: Material(
       color: const Color(0xEE1B1D22),
@@ -1898,6 +1924,10 @@ class _LocationStateBanner extends StatelessWidget {
           } else {
             await Geolocator.openAppSettings();
           }
+          // The watch() stream now retries on its own, but don't make the
+          // user wait out the retry delay after they've just fixed the
+          // setting — force an immediate re-check.
+          ref.invalidate(socialLocationProvider);
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),

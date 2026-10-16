@@ -283,6 +283,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       currentUid = null;
     }
     final participantNames = {for (final f in friends) f.uid: f.displayName};
+    final participantAvatarIds = {for (final f in friends) f.uid: f.avatarId};
     final groupPresence = isGroupDrive
         ? filterDriveTogetherPresence(
             presence: allPresence,
@@ -334,6 +335,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
               height: 40,
               child: GroupParticipantPin(
                 name: participantNames[p.uid] ?? 'Driver',
+                avatarId: participantAvatarIds[p.uid] ?? 'img1',
                 state: participant.state,
                 freshness: freshness,
                 speedKmh: p.speedKmh,
