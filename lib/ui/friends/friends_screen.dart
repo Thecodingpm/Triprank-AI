@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,7 @@ MapCustomMarker? buildOwnLocationMarker({
   required SocialLocationState? location,
   required String avatarId,
   required double fallbackHeading,
+  ValueListenable<double>? headingListenable,
 }) {
   final sample = location?.sample;
   if (location?.status != SocialLocationStatus.ready || sample == null) {
@@ -47,12 +49,12 @@ MapCustomMarker? buildOwnLocationMarker({
   return MapCustomMarker(
     id: '__triprank_self__',
     coordinate: MapCoordinate(sample.latitude, sample.longitude),
-    width: 72,
-    height: 72,
+    width: 48,
+    height: 48,
     child: _OwnLocationPin(
       avatarId: avatarId,
       heading: sample.heading.isFinite ? sample.heading : fallbackHeading,
-      isMock: sample.isMock,
+      headingListenable: headingListenable,
     ),
   );
 }
@@ -70,6 +72,8 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
   _FriendsMapStyle _mapStyle = _FriendsMapStyle.dark;
   final ValueNotifier<double> _deviceHeading = ValueNotifier<double>(0.0);
   StreamSubscription<CompassXEvent>? _compassSubscription;
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
 
   // _displayName
   String _displayName = 'Ahmad';
@@ -98,6 +102,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     _compassSubscription?.cancel();
     _deviceHeading.dispose();
     _reactionsController.dispose();
+    _sheetController.dispose();
     super.dispose();
   }
 
@@ -170,6 +175,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           }
           _pinIdentity = pinData;
         });
+        _mapController?.updateLocationPuckIdentity(_pinIdentity);
       }
     } catch (_) {}
   }
@@ -184,6 +190,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           _avatarId = updated['avatarId']!;
         }
       });
+      _mapController?.updateLocationPuckIdentity(_pinIdentity);
       _loadProfile();
     }
   }
@@ -234,9 +241,38 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
   Future<void> _centerOnFriend(_FriendLivePin friend) async {
     HapticFeedback.selectionClick();
-    _mapController?.setCamera(
-      MapCameraState(center: friend.coordinate, zoom: 15.2),
-    );
+
+    // Collapse the friends sheet so the map underneath is actually visible —
+    // otherwise "centering" on a friend happens behind a sheet covering most
+    // of the screen.
+    if (_sheetController.isAttached) {
+      _sheetController.animateTo(
+        0.16,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    final ownSample = ref.read(socialLocationProvider).valueOrNull?.sample;
+    if (ownSample != null) {
+      // Fit both the friend and your own position in view. This is what
+      // makes it distance-aware for free: cameraForCoordinateBounds zooms
+      // in tight when the friend is nearby and zooms out automatically when
+      // they're across town or in another city — no separate threshold
+      // logic needed.
+      await _mapController?.fitRoute(
+        [
+          MapCoordinate(ownSample.latitude, ownSample.longitude),
+          friend.coordinate,
+        ],
+        padding: 90,
+      );
+    } else {
+      await _mapController?.setCamera(
+        MapCameraState(center: friend.coordinate, zoom: 15.2),
+      );
+    }
+    if (!mounted) return;
 
     final reaction = await showFriendInteractionSheet(
       context,
@@ -330,11 +366,21 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
         ? null
         : MapCoordinate(ownSample.latitude, ownSample.longitude);
     final friendsState = ref.watch(friendsProvider);
-    final ownMarker = buildOwnLocationMarker(
-      location: ownLocation,
-      avatarId: _avatarId,
-      fallbackHeading: _deviceHeading.value,
-    );
+    // Real GPS renders through Mapbox's native location puck — same
+    // mechanism as the Active Drive dashboard — so it pans/rotates in
+    // lockstep with the map instead of lagging behind a Flutter overlay
+    // reprojected after each camera move. The developer mock-location tool
+    // can't drive the native puck (it only reflects true device GPS), so
+    // mock mode keeps the Flutter overlay marker as a fallback.
+    final useNativeOwnPuck = ownSample != null && !ownSample.isMock;
+    final ownMarker = useNativeOwnPuck
+        ? null
+        : buildOwnLocationMarker(
+            location: ownLocation,
+            avatarId: _avatarId,
+            fallbackHeading: _deviceHeading.value,
+            headingListenable: _deviceHeading,
+          );
     final requestsState = ref.watch(incomingFriendRequestsProvider);
     final presenceState = ref.watch(friendPresenceProvider);
     final friendProfiles = friendsState.valueOrNull ?? const <FriendProfile>[];
@@ -404,12 +450,13 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
                     ),
                   ),
               ],
-              // Friends uses an explicit cross-platform avatar marker from the
-              // selected social location source. Trip recording retains its
-              // independent native GPS pipeline.
+              // Real GPS uses the native location puck (see useNativeOwnPuck
+              // above); mock/dev location falls back to the Flutter overlay
+              // avatar marker included in customMarkers.
               theme: TripMapTheme.automotiveDark.copyWith(
-                showLocationPuck: false,
+                showLocationPuck: useNativeOwnPuck,
               ),
+              useNativeLocationPuck: useNativeOwnPuck,
               onMapReady: _handleMapReady,
             ),
           ),
@@ -504,6 +551,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           NotificationListener<DraggableScrollableNotification>(
             onNotification: (notification) => true,
             child: DraggableScrollableSheet(
+              controller: _sheetController,
               initialChildSize: 0.54,
               minChildSize: 0.16,
               maxChildSize: 0.88,
@@ -1062,12 +1110,11 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
         for (final friend in activeFriends) ...[
           _ActiveFriendCard(
             friend: friend,
-            onTap: () {
-              context.push(
-                '${AppRoutes.friendProfile}/${friend.id}',
-                extra: friend.profile,
-              );
-            },
+            // Driving-now friends have a live position, so tapping them
+            // shows them on the map (same as tapping their pin) instead of
+            // jumping straight to a static profile page. Full profile is
+            // still one tap away via "View Profile" in the sheet this opens.
+            onTap: () => _centerOnFriend(friend),
           ),
           const SizedBox(height: 10),
         ],
@@ -1764,12 +1811,12 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
 class _OwnLocationPin extends StatelessWidget {
   final String avatarId;
   final double heading;
-  final bool isMock;
+  final ValueListenable<double>? headingListenable;
 
   const _OwnLocationPin({
     required this.avatarId,
     required this.heading,
-    required this.isMock,
+    this.headingListenable,
   });
 
   @override
@@ -1778,52 +1825,56 @@ class _OwnLocationPin extends StatelessWidget {
       alignment: Alignment.center,
       clipBehavior: Clip.none,
       children: [
+        // The arrow tracks the live device compass directly via its own
+        // listenable so it stays in sync while the phone turns in place —
+        // GPS course-over-ground (the `heading` fallback) only updates while
+        // actually moving and goes stale on in-place rotation.
+        headingListenable == null
+            ? _OwnLocationHeadingArrow(heading: heading)
+            : ValueListenableBuilder<double>(
+                valueListenable: headingListenable!,
+                builder: (context, liveHeading, _) =>
+                    _OwnLocationHeadingArrow(heading: liveHeading),
+              ),
         Container(
-          width: 58,
-          height: 58,
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: const Color(0x332F9BFF),
-            border: Border.all(color: const Color(0xFF2F9BFF), width: 2),
+            color: const Color(0xFF14161A),
+            border: Border.all(color: Colors.white, width: 1.25),
             boxShadow: const [
-              BoxShadow(color: Color(0x662F9BFF), blurRadius: 12),
+              BoxShadow(
+                color: Color(0x4D000000),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
             ],
           ),
-          padding: const EdgeInsets.all(5),
-          child: AvatarImage(avatarId: avatarId, size: 48),
+          padding: const EdgeInsets.all(2.5),
+          child: AvatarImage(avatarId: avatarId, size: 29),
         ),
-        Transform.rotate(
-          angle: heading * math.pi / 180,
-          child: const Align(
-            alignment: Alignment.topCenter,
-            child: Icon(
-              Icons.navigation_rounded,
-              color: Colors.white,
-              size: 15,
-            ),
-          ),
-        ),
-        if (isMock)
-          Positioned(
-            right: -1,
-            bottom: 1,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.orange,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                'DEV',
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 7,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-          ),
       ],
+    ),
+  );
+}
+
+class _OwnLocationHeadingArrow extends StatelessWidget {
+  final double heading;
+
+  const _OwnLocationHeadingArrow({required this.heading});
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: heading * math.pi / 180,
+    child: const Align(
+      alignment: Alignment.topCenter,
+      child: Icon(
+        Icons.navigation_rounded,
+        color: Color(0xFF2F9BFF),
+        size: 20,
+        shadows: [Shadow(color: Color(0x80000000), blurRadius: 3)],
+      ),
     ),
   );
 }
