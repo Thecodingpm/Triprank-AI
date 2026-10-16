@@ -174,25 +174,35 @@ class RealLocationSource implements LocationSource {
 
   @override
   Stream<SocialLocationState> watch() async* {
-    yield const SocialLocationState(SocialLocationStatus.locating);
-    final initial = await current();
-    yield initial;
-    if (!initial.hasLocation) return;
-    try {
-      await for (final position in platform.positionStream()) {
-        if (!position.latitude.isFinite || !position.longitude.isFinite) {
-          continue;
+    // Self-healing: a failure here (cold GPS fix, permission granted a
+    // moment after launch, a dropped position stream, etc.) used to close
+    // this stream for good, leaving the UI stuck on "temporarily
+    // unavailable" until the app was force-restarted. Instead, keep
+    // retrying in the background so it recovers on its own once the
+    // transient condition clears.
+    while (true) {
+      yield const SocialLocationState(SocialLocationStatus.locating);
+      final initial = await current();
+      yield initial;
+      if (initial.hasLocation) {
+        try {
+          await for (final position in platform.positionStream()) {
+            if (!position.latitude.isFinite || !position.longitude.isFinite) {
+              continue;
+            }
+            yield SocialLocationState(
+              SocialLocationStatus.ready,
+              sample: SocialLocationSample.fromPosition(position),
+            );
+          }
+        } catch (_) {
+          yield const SocialLocationState(
+            SocialLocationStatus.unavailable,
+            message: 'Live location updates stopped. Tap to retry.',
+          );
         }
-        yield SocialLocationState(
-          SocialLocationStatus.ready,
-          sample: SocialLocationSample.fromPosition(position),
-        );
       }
-    } catch (_) {
-      yield const SocialLocationState(
-        SocialLocationStatus.unavailable,
-        message: 'Live location updates stopped. Tap to retry.',
-      );
+      await Future.delayed(const Duration(seconds: 4));
     }
   }
 }
