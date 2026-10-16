@@ -23,6 +23,7 @@ import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_tracking_permissions.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
+import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/ui/profile_screen/developer_location_sheet.dart';
 import 'package:trip_pulse_ai/features/trip_recording/developer/developer_drive_simulator.dart';
 
@@ -207,6 +208,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     await prefs.remove(_PrefKeys.speedCameraAlerts);
     await prefs.remove(_PrefKeys.hideFromLeaderboards);
     await prefs.remove(_PrefKeys.autoTrack);
+    await ref.read(ghostModeProvider.notifier).setEnabled(false);
 
     if (context.mounted) {
       context.go(AppRoutes.onboarding);
@@ -766,6 +768,40 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               const SizedBox(height: 8),
                               _SettingsCard(
                                 children: [
+                                  Consumer(
+                                    builder: (context, ref, _) {
+                                      final ghostMode = ref.watch(
+                                        ghostModeProvider,
+                                      );
+                                      return _SettingsTile(
+                                        icon: Icons.gps_off_rounded,
+                                        title: 'Ghost Mode',
+                                        subtitle: ghostMode
+                                            ? "Friends can't see you on the map, even while driving"
+                                            : 'Hide your live location from all friends',
+                                        trailing: _SettingsSwitch(
+                                          value: ghostMode,
+                                          onChanged: (v) {
+                                            ref
+                                                .read(
+                                                  ghostModeProvider.notifier,
+                                                )
+                                                .setEnabled(v);
+                                            showAppToast(
+                                              context,
+                                              message: v
+                                                  ? 'Ghost Mode on — your location is hidden from friends'
+                                                  : 'Ghost Mode off — friends can see you while driving',
+                                              icon: v
+                                                  ? Icons.gps_off_rounded
+                                                  : Icons.gps_fixed_rounded,
+                                            );
+                                          },
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  _Divider(),
                                   _SettingsTile(
                                     icon: Icons.visibility_off_rounded,
                                     title: 'Hide from Leaderboards',
@@ -901,6 +937,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                           _PrefKeys.hideFromLeaderboards,
                                         );
                                         await prefs.remove(_PrefKeys.autoTrack);
+                                        await ref
+                                            .read(ghostModeProvider.notifier)
+                                            .setEnabled(false);
                                         if (context.mounted) {
                                           context.go(AppRoutes.onboarding);
                                         }

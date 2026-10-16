@@ -13,6 +13,7 @@ import 'package:trip_pulse_ai/services/carplay/carplay_service.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
+import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/friends/friend_invite_link_service.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
@@ -65,9 +66,14 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
   void _syncFriendPresence() {
     final recording = ref.read(tripRecordingProvider);
     final isRecording = recording.status == RecordingState.recording;
+    final ghostMode = ref.read(ghostModeProvider);
     final location = _latestSocialLocation;
     _presenceLifecycle.update(
-      isActivelyRecording: isRecording,
+      // Ghost Mode overrides active recording: reusing the existing
+      // recording-gated publish/clear path means toggling it mid-trip
+      // correctly clears any already-published presence, the same way
+      // stopping the trip does.
+      isActivelyRecording: isRecording && !ghostMode,
       latitude: location?.latitude,
       longitude: location?.longitude,
       heading: location?.heading,
@@ -168,6 +174,7 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
       _latestSocialLocation = next.valueOrNull?.sample;
       _syncFriendPresence();
     });
+    ref.listen<bool>(ghostModeProvider, (_, _) => _syncFriendPresence());
     ref.listen<PremiumState>(premiumServiceProvider, (previous, next) {
       if (previous?.isPremium != next.isPremium) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
