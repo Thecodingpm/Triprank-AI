@@ -275,20 +275,50 @@ class FriendService {
   Future<void> _presenceOperations = Future<void>.value();
   String _pairId(String otherUid) => ([_uid, otherUid]..sort()).join('_');
 
+  // The friendship doc's embedded fromProfile/toProfile is a snapshot taken
+  // once, at the moment the friendship was created or accepted — commonly
+  // before the other person has even picked an avatar during onboarding.
+  // It's never updated again, so refetch each friend's current public
+  // profile here rather than trusting that frozen copy, falling back to it
+  // only if the live read fails. users/{uid} is owner-read-only, so this
+  // uses leaderboard/{uid} — the same publicly-readable profile mirror
+  // search()/sendRequest() already read from — which is kept in sync with
+  // avatarId/displayName by UserProfileService.
   Stream<List<FriendProfile>> watchFriends() => _social
       .where('participants', arrayContains: _uid)
       .snapshots()
-      .map((snapshot) {
-        final items = snapshot.docs
+      .asyncMap((snapshot) async {
+        final snapshotProfiles = snapshot.docs
             .where((doc) => doc.data()['status'] == 'accepted')
             .map((doc) => _otherProfile(doc.data()))
             .toList(growable: false);
-        items.sort(
+        final refreshed = await Future.wait(
+          snapshotProfiles.map((profile) async {
+            try {
+              final live = await _firestore
+                  .collection('leaderboard')
+                  .doc(profile.uid)
+                  .get();
+              final data = live.data();
+              if (data == null) return profile;
+              return FriendProfile(
+                uid: profile.uid,
+                displayName:
+                    data['displayName'] as String? ?? profile.displayName,
+                avatarId: data['avatarId'] as String? ?? profile.avatarId,
+                requestId: profile.requestId,
+              );
+            } catch (_) {
+              return profile;
+            }
+          }),
+        );
+        refreshed.sort(
           (a, b) => a.displayName.toLowerCase().compareTo(
             b.displayName.toLowerCase(),
           ),
         );
-        return items;
+        return refreshed;
       });
 
   Stream<List<FriendProfile>> watchIncomingRequests() => _social

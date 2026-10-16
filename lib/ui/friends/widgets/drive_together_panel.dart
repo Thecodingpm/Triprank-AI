@@ -8,6 +8,7 @@ import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_v
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/destination_search_sheet.dart';
+import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 
 class DriveTogetherPanel extends ConsumerWidget {
   final List<FriendProfile> friends;
@@ -235,30 +236,70 @@ Future<void> _showFriendPicker(
               const SizedBox(height: 14),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView(
+                child: ListView.separated(
                   shrinkWrap: true,
-                  children: [
-                    for (final friend in friends)
-                      CheckboxListTile(
-                        value: selected.contains(friend.uid),
-                        activeColor: Colors.white,
-                        checkColor: Colors.black,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          friend.displayName,
-                          style: const TextStyle(color: Colors.white),
+                  itemCount: friends.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final friend = friends[index];
+                    final isSelected = selected.contains(friend.uid);
+                    return GestureDetector(
+                      onTap: saving
+                          ? null
+                          : () => setState(() {
+                              if (isSelected) {
+                                selected.remove(friend.uid);
+                              } else {
+                                selected.add(friend.uid);
+                              }
+                            }),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                        onChanged: saving
-                            ? null
-                            : (checked) => setState(() {
-                                if (checked == true) {
-                                  selected.add(friend.uid);
-                                } else {
-                                  selected.remove(friend.uid);
-                                }
-                              }),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF181B22),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected
+                                ? Colors.white.withValues(alpha: 0.5)
+                                : Colors.white.withValues(alpha: 0.06),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            ClipOval(
+                              child: AvatarImage(
+                                avatarId: friend.avatarId,
+                                size: 32,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                friend.displayName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              isSelected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.circle_outlined,
+                              color: isSelected
+                                  ? Colors.white
+                                  : Colors.white38,
+                              size: 22,
+                            ),
+                          ],
+                        ),
                       ),
-                  ],
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 12),
@@ -726,26 +767,79 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
             const SizedBox(height: 14),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 300),
-              child: ListView(
+              child: ListView.separated(
                 shrinkWrap: true,
-                children: [
-                  for (final participant in participants)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        _participantName(participant.userId, uid, friends),
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      trailing: Text(
-                        participant.state.name.toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                itemCount: participants.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final participant = participants[index];
+                  final statusColor = switch (participant.state) {
+                    DriveTogetherParticipantState.ready ||
+                    DriveTogetherParticipantState.driving ||
+                    DriveTogetherParticipantState.arrived =>
+                      const Color(0xFF4ADE80),
+                    DriveTogetherParticipantState.left ||
+                    DriveTogetherParticipantState.declined =>
+                      const Color(0xFFFF7B7B),
+                    _ => Colors.white38,
+                  };
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF14171E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.06),
                       ),
                     ),
-                ],
+                    child: Row(
+                      children: [
+                        ClipOval(
+                          child: AvatarImage(
+                            avatarId: _participantAvatarId(
+                              participant.userId,
+                              uid,
+                              friends,
+                            ),
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _participantName(participant.userId, uid, friends),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            participant.state.name.toUpperCase(),
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 10),
@@ -868,6 +962,17 @@ String _participantName(
     if (friend.uid == uid) return friend.displayName;
   }
   return 'Driver';
+}
+
+String _participantAvatarId(
+  String uid,
+  String currentUid,
+  List<FriendProfile> friends,
+) {
+  for (final friend in friends) {
+    if (friend.uid == uid) return friend.avatarId;
+  }
+  return 'img1';
 }
 
 Widget _card({required Widget child}) => Container(
