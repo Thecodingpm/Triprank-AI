@@ -1283,19 +1283,14 @@ class _ActiveFriendCard extends StatelessWidget {
                   height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF222630),
                     border: Border.all(
-                      color: friend.avatarColor.withValues(alpha: 0.5),
+                      color: const Color(0xFF4ADE80).withValues(alpha: 0.5),
                     ),
                   ),
-                  child: Center(
-                    child: Text(
-                      friend.initial,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
+                  child: ClipOval(
+                    child: AvatarImage(
+                      avatarId: friend.profile?.avatarId ?? 'img1',
+                      size: 44,
                     ),
                   ),
                 ),
@@ -1421,17 +1416,12 @@ class _ParkedFriendCard extends StatelessWidget {
               height: 44,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF20232C),
                 border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
               ),
-              child: Center(
-                child: Text(
-                  friend.initial,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white.withValues(alpha: 0.8),
-                  ),
+              child: ClipOval(
+                child: AvatarImage(
+                  avatarId: friend.profile?.avatarId ?? 'img1',
+                  size: 44,
                 ),
               ),
             ),
