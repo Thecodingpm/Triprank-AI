@@ -12,10 +12,7 @@ import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
-import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
-import 'package:trip_pulse_ai/ui/widgets/product_tour/product_tour_overlay.dart';
-import 'package:trip_pulse_ai/ui/widgets/product_tour/tour_step.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
 import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
@@ -36,7 +33,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     with WidgetsBindingObserver {
   final GlobalKey _keyHelmet = GlobalKey();
   final GlobalKey _keyStartTrip = GlobalKey();
-  final GlobalKey _keyRank = MainNavigationShell.rankTabKey;
 
   @override
   void initState() {
@@ -56,7 +52,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           return;
         }
       }
-      _initProductTour();
     });
   }
 
@@ -73,28 +68,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
-  }
-
-  void _initProductTour() {
-    try {
-      ProductTour.start(
-        context,
-        steps: [
-          TourStep(
-            id: 'rank',
-            targetKey: _keyRank,
-            title: 'Global Rankings',
-            badgeText: 'HOT',
-            badgeColor: const Color(0xFFF59E0B),
-            description:
-                'Climb ranks and compete with drivers worldwide by miles driven.',
-            ctaText: 'Got it',
-            isCircle: true,
-            spotlightPadding: const EdgeInsets.all(6),
-          ),
-        ],
-      );
-    } catch (_) {}
   }
 
   Future<void> _handleStartTrip() async {
@@ -225,7 +198,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               key: const ValueKey('idle_dashboard_view'),
               keyHelmet: _keyHelmet,
               keyStartTrip: _keyStartTrip,
-              keyRank: _keyRank,
               onStartTrip: _handleStartTrip,
             ),
     );
@@ -239,13 +211,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 class _DashboardHomeView extends ConsumerWidget {
   final GlobalKey keyHelmet;
   final GlobalKey keyStartTrip;
-  final GlobalKey keyRank;
   final VoidCallback onStartTrip;
   const _DashboardHomeView({
     super.key,
     required this.keyHelmet,
     required this.keyStartTrip,
-    required this.keyRank,
     required this.onStartTrip,
   });
   @override
