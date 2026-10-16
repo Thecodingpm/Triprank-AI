@@ -72,6 +72,8 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
   _FriendsMapStyle _mapStyle = _FriendsMapStyle.dark;
   final ValueNotifier<double> _deviceHeading = ValueNotifier<double>(0.0);
   StreamSubscription<CompassXEvent>? _compassSubscription;
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
 
   // _displayName
   String _displayName = 'Ahmad';
@@ -100,6 +102,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     _compassSubscription?.cancel();
     _deviceHeading.dispose();
     _reactionsController.dispose();
+    _sheetController.dispose();
     super.dispose();
   }
 
@@ -238,9 +241,38 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
   Future<void> _centerOnFriend(_FriendLivePin friend) async {
     HapticFeedback.selectionClick();
-    _mapController?.setCamera(
-      MapCameraState(center: friend.coordinate, zoom: 15.2),
-    );
+
+    // Collapse the friends sheet so the map underneath is actually visible —
+    // otherwise "centering" on a friend happens behind a sheet covering most
+    // of the screen.
+    if (_sheetController.isAttached) {
+      _sheetController.animateTo(
+        0.16,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    final ownSample = ref.read(socialLocationProvider).valueOrNull?.sample;
+    if (ownSample != null) {
+      // Fit both the friend and your own position in view. This is what
+      // makes it distance-aware for free: cameraForCoordinateBounds zooms
+      // in tight when the friend is nearby and zooms out automatically when
+      // they're across town or in another city — no separate threshold
+      // logic needed.
+      await _mapController?.fitRoute(
+        [
+          MapCoordinate(ownSample.latitude, ownSample.longitude),
+          friend.coordinate,
+        ],
+        padding: 90,
+      );
+    } else {
+      await _mapController?.setCamera(
+        MapCameraState(center: friend.coordinate, zoom: 15.2),
+      );
+    }
+    if (!mounted) return;
 
     final reaction = await showFriendInteractionSheet(
       context,
@@ -519,6 +551,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           NotificationListener<DraggableScrollableNotification>(
             onNotification: (notification) => true,
             child: DraggableScrollableSheet(
+              controller: _sheetController,
               initialChildSize: 0.54,
               minChildSize: 0.16,
               maxChildSize: 0.88,
@@ -1077,12 +1110,11 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
         for (final friend in activeFriends) ...[
           _ActiveFriendCard(
             friend: friend,
-            onTap: () {
-              context.push(
-                '${AppRoutes.friendProfile}/${friend.id}',
-                extra: friend.profile,
-              );
-            },
+            // Driving-now friends have a live position, so tapping them
+            // shows them on the map (same as tapping their pin) instead of
+            // jumping straight to a static profile page. Full profile is
+            // still one tap away via "View Profile" in the sheet this opens.
+            onTap: () => _centerOnFriend(friend),
           ),
           const SizedBox(height: 10),
         ],
