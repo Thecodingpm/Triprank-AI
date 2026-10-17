@@ -1161,25 +1161,6 @@ class UserProfileService {
     }
   }
 
-  /// Cleans up a brand-new account created by signInWithGoogle/Apple when
-  /// the identity turned out to be a stranger — i.e. the Sign In screen
-  /// decided this should have been "no account found" instead of a silent
-  /// sign-up. There's nothing real on it yet (just the bare users/{uid}
-  /// doc from ensureAccountDocument), so this is local cleanup, not the
-  /// full deleteAccount backend call.
-  Future<void> discardJustCreatedAccount() async {
-    final user = _auth.currentUser;
-    if (user != null) {
-      try {
-        await _firestore.collection('users').doc(user.uid).delete();
-      } catch (_) {}
-      try {
-        await user.delete();
-      } catch (_) {}
-    }
-    await _clearLocalProfile();
-  }
-
   /// Permanently removes the signed-in account and its server-owned data.
   Future<void> deleteAccount() async {
     _assertFirebaseReady();
