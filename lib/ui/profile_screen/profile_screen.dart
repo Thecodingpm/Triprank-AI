@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
+import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
@@ -51,6 +52,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _hideFromLeaderboards = false;
   bool _autoTrack = false;
   bool _isLoading = true;
+  bool _isDeletingAccount = false;
   String _appVersion = '1.0.3';
   // Account link state
   bool _isLinked = false;
@@ -212,6 +214,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     if (context.mounted) {
       context.go(AppRoutes.onboarding);
+    }
+  }
+
+  Future<void> _handleDeleteAccount() async {
+    if (_isDeletingAccount) return;
+    final confirm = await showAppConfirmDialog(
+      context,
+      title: 'Delete Account Permanently?',
+      message:
+          'This permanently deletes your profile, trips, routes, friends, and leaderboard progress. This cannot be undone.\n\nAn Apple or Google subscription must still be cancelled in your store settings.',
+      confirmLabel: 'Delete Account',
+      isDestructive: true,
+    );
+    if (confirm != true || !mounted) return;
+
+    setState(() => _isDeletingAccount = true);
+    try {
+      final repository = ref.read(tripRepositoryProvider);
+      await ref.read(userProfileServiceProvider).deleteAccount();
+      await repository.deleteLocalAccountData();
+
+      ref.read(premiumServiceProvider.notifier).reset();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_PrefKeys.units);
+      await prefs.remove(_PrefKeys.speedCameraAlerts);
+      await prefs.remove(_PrefKeys.hideFromLeaderboards);
+      await prefs.remove(_PrefKeys.autoTrack);
+      await ref.read(ghostModeProvider.notifier).setEnabled(false);
+
+      if (mounted) context.go(AppRoutes.onboarding);
+    } catch (error) {
+      if (mounted) {
+        showAppToast(
+          context,
+          message: userFriendlyErrorMessage(error),
+          icon: Icons.error_outline_rounded,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDeletingAccount = false);
     }
   }
 
@@ -946,6 +988,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       },
                                     ),
                                   ],
+                                  _Divider(),
+                                  _SettingsTile(
+                                    icon: Icons.delete_forever_outlined,
+                                    title: _isDeletingAccount
+                                        ? 'Deleting account…'
+                                        : 'Delete Account',
+                                    subtitle:
+                                        'Permanently erase your account and data',
+                                    onTap: _isDeletingAccount
+                                        ? null
+                                        : _handleDeleteAccount,
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 24),

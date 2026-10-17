@@ -47,6 +47,21 @@ class TripRepository {
     return _databases.putIfAbsent(key, _initDatabase);
   }
 
+  /// Closes and permanently removes the database scoped to this account.
+  Future<void> deleteLocalAccountData() async {
+    final key = databaseNameFor(userId);
+    final existing = _databases.remove(key);
+    if (existing != null) {
+      final db = await existing;
+      await db.close();
+    }
+
+    final path = join(await getDatabasesPath(), key);
+    if (await databaseExists(path)) {
+      await deleteDatabase(path);
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     // The unowned legacy trippulse.db is preserved, never assigned to a new account.
