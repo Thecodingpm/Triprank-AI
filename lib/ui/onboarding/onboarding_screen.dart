@@ -25,7 +25,16 @@ import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_tracking_permissions.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
-  const OnboardingScreen({super.key});
+  const OnboardingScreen({super.key, this.startAtProfileSetup = false});
+
+  /// Skips the step-0 hero/welcome page (with its own "Get Started"/"Sign
+  /// In" entry buttons) and the "Save your account" step. Set this when
+  /// arriving here already authenticated — e.g. a brand-new Google/Apple
+  /// identity from the Sign In screen — so the user isn't shown the same
+  /// entry screen they just came from, or asked to connect an account
+  /// they already connected to get here.
+  final bool startAtProfileSetup;
+
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
@@ -69,6 +78,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.startAtProfileSetup) _step = 1;
     _restore();
     _checkLocationPermission();
   }

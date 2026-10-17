@@ -96,7 +96,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       if (!hasProfile) {
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const OnboardingScreen()),
+            MaterialPageRoute(
+              builder: (_) =>
+                  const OnboardingScreen(startAtProfileSetup: true),
+            ),
             (route) => false,
           );
         }
