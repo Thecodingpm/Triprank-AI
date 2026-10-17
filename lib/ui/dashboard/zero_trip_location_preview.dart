@@ -13,9 +13,8 @@ import 'dashboard_overview.dart';
 /// Principles:
 /// - ABSOLUTELY NO FAKE DATA: No fake routes, no fake history, no fake coordinates.
 /// - Shows user's REAL current position using the existing [socialLocationProvider].
-/// - Displays the restrained copy:
-///     "YOUR FIRST ROUTE STARTS HERE"
-///     "Start a drive and your route will appear here."
+/// - Displays the restrained copy "Start a drive and your route will
+///   appear here."
 /// - The real map remains the visual focus behind a subtle bottom gradient overlay.
 /// - Graceful fallback when location permission is not granted or temporarily locating.
 class ZeroTripLocationPreview extends ConsumerWidget {
@@ -28,7 +27,7 @@ class ZeroTripLocationPreview extends ConsumerWidget {
     super.key,
     this.mapProvider,
     this.mapConfig,
-    this.aspectRatio = 1.85,
+    this.aspectRatio = 1.6,
     this.onTap,
   });
 
@@ -89,7 +88,7 @@ class ZeroTripLocationPreview extends ConsumerWidget {
         config: mapConfig,
         route: const [], // ABSOLUTELY NO FAKE ROUTE
         initialCenter: coordinate,
-        initialZoom: 15.5,
+        initialZoom: 14.5,
         theme: TripPreviewMapStyle.previewTheme.copyWith(
           showLocationPuck: true,
           isInteractive: false,
@@ -127,16 +126,6 @@ class ZeroTripLocationPreview extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'YOUR FIRST ROUTE STARTS HERE',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.95),
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-            const SizedBox(height: 3),
             const Text(
               'Start a drive and your route will appear here.',
               style: TextStyle(
