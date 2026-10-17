@@ -59,9 +59,23 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       final profileService = ref.read(userProfileServiceProvider);
 
       if (isGoogle) {
-        await profileService.signInWithGoogle();
+        final isNewAccount = await profileService.signInWithGoogle();
+        if (isNewAccount) {
+          await profileService.discardJustCreatedAccount();
+          throw FirebaseAuthException(
+            code: 'user-not-found',
+            message: 'No account found with this Google account.',
+          );
+        }
       } else if (isApple) {
-        await profileService.signInWithApple();
+        final isNewAccount = await profileService.signInWithApple();
+        if (isNewAccount) {
+          await profileService.discardJustCreatedAccount();
+          throw FirebaseAuthException(
+            code: 'user-not-found',
+            message: 'No account found with this Apple ID.',
+          );
+        }
       } else {
         await profileService.signInWithEmail(email!, password!);
       }
@@ -75,11 +89,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         );
       }
 
-      // Google/Apple sign in silently creates a brand-new account for an
-      // identity that's never been used here before — don't drop that
-      // straight into an empty dashboard. Send them to onboarding to
-      // actually build a profile; it already detects an already-linked
-      // account and shows it as connected instead of asking again.
+      // An existing account can still be mid-onboarding (linked but never
+      // finished picking a display name) — send those to onboarding rather
+      // than an empty dashboard. A brand-new identity is handled above and
+      // never reaches this check.
       final hasProfile = await profileService.isSetupDone();
       if (!hasProfile) {
         if (mounted) {
@@ -119,7 +132,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             _errorMessage = null;
           } else {
             _errorMessage = switch (e.code) {
-              'user-not-found' => 'No account found with this email.',
+              // Google/Apple set their own message above (no email
+              // involved), so fall back to it instead of hardcoding
+              // "...this email" for every provider.
+              'user-not-found' =>
+                e.message ?? 'No account found with this email.',
               'wrong-password' => 'Incorrect password.',
               'invalid-credential' => 'Invalid email or password.',
               'invalid-email' => 'Invalid email address.',

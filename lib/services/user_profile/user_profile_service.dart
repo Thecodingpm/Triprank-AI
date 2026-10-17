@@ -848,7 +848,11 @@ class UserProfileService {
   }
 
   /// Sign in with Google on a new device.
-  Future<void> signInWithGoogle() async {
+  /// Returns true if this identity had never signed in here before —
+  /// Firebase silently creates a brand-new account in that case rather
+  /// than failing, so the caller must decide whether that's acceptable
+  /// (onboarding) or means "no account found" (the Sign In screen).
+  Future<bool> signInWithGoogle() async {
     _assertFirebaseReady();
 
     try {
@@ -860,6 +864,7 @@ class UserProfileService {
         await ensureAccountDocument();
         await _restoreFromFirestore(uid);
       }
+      return cred.additionalUserInfo?.isNewUser ?? false;
     } on FirebaseAuthException catch (e) {
       debugPrint('signInWithGoogle auth error: ${e.code} - ${e.message}');
       rethrow;
@@ -923,7 +928,9 @@ class UserProfileService {
   }
 
   /// Sign in with Apple on a new device (iOS only).
-  Future<void> signInWithApple() async {
+  /// Returns true if this identity had never signed in here before — see
+  /// signInWithGoogle for why that matters to the caller.
+  Future<bool> signInWithApple() async {
     _assertFirebaseReady();
 
     try {
@@ -934,6 +941,7 @@ class UserProfileService {
         await ensureAccountDocument();
         await _restoreFromFirestore(uid);
       }
+      return cred.additionalUserInfo?.isNewUser ?? false;
     } on FirebaseAuthException catch (e) {
       debugPrint('signInWithApple auth error: ${e.code} - ${e.message}');
       rethrow;
@@ -1151,6 +1159,25 @@ class UserProfileService {
     } catch (e) {
       debugPrint('RevenueCat logOut failed: $e');
     }
+  }
+
+  /// Cleans up a brand-new account created by signInWithGoogle/Apple when
+  /// the identity turned out to be a stranger — i.e. the Sign In screen
+  /// decided this should have been "no account found" instead of a silent
+  /// sign-up. There's nothing real on it yet (just the bare users/{uid}
+  /// doc from ensureAccountDocument), so this is local cleanup, not the
+  /// full deleteAccount backend call.
+  Future<void> discardJustCreatedAccount() async {
+    final user = _auth.currentUser;
+    if (user != null) {
+      try {
+        await _firestore.collection('users').doc(user.uid).delete();
+      } catch (_) {}
+      try {
+        await user.delete();
+      } catch (_) {}
+    }
+    await _clearLocalProfile();
   }
 
   /// Permanently removes the signed-in account and its server-owned data.
