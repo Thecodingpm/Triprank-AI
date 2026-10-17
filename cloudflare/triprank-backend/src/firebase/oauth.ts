@@ -1,4 +1,7 @@
-let cachedToken: { accessToken: string; expiresAt: number } | null = null;
+const cachedTokens = new Map<
+  string,
+  { accessToken: string; expiresAt: number }
+>();
 
 export function cleanPrivateKeyPem(raw: string): string {
   let cleaned = raw.trim();
@@ -64,6 +67,8 @@ export async function getGoogleOAuthAccessToken(
   ]
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
+  const scopeKey = [...scopes].sort().join(' ');
+  const cachedToken = cachedTokens.get(scopeKey);
   // Re-use cached token if valid for at least 5 more minutes
   if (cachedToken && cachedToken.expiresAt > now + 300) {
     return cachedToken.accessToken;
@@ -153,11 +158,11 @@ export async function getGoogleOAuthAccessToken(
   }
 
   const tokenData = (await response.json()) as { access_token: string; expires_in: number };
-  cachedToken = {
+  cachedTokens.set(scopeKey, {
     accessToken: tokenData.access_token,
     expiresAt: now + (tokenData.expires_in || 3600),
-  };
+  });
 
   console.log('[DIAGNOSTIC][OAUTH] Google access token obtained and cached successfully.');
-  return cachedToken.accessToken;
+  return tokenData.access_token;
 }

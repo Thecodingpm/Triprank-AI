@@ -2,6 +2,10 @@ import { Env } from './types';
 import { verifyFirebaseIdToken } from './auth/verify_token';
 import { FirestoreClient } from './firebase/firestore';
 import { handleDriveTogetherAction } from './drive_together/drive_together_service';
+import {
+  createGoogleAccountDeletionDependencies,
+  deleteVerifiedAccount,
+} from './account/account_deletion_service';
 
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
 
@@ -76,8 +80,9 @@ export default {
       url.pathname === '/drive-together' ||
       url.pathname === '/driveTogether' ||
       (url.pathname === '/' && request.method === 'POST');
+    const isDeleteAccountRoute = url.pathname === '/deleteAccount';
 
-    if (!isDriveTogetherRoute) {
+    if (!isDriveTogetherRoute && !isDeleteAccountRoute) {
       return errorResponse('Not found', 404, 'NOT_FOUND');
     }
 
@@ -142,15 +147,6 @@ export default {
       return errorResponse('Invalid input payload', 400, 'INVALID_ARGUMENT');
     }
 
-    const action = input.action;
-    if (!action || typeof action !== 'string' || !ALLOWED_ACTIONS.has(action)) {
-      return errorResponse(
-        `Invalid or unsupported Drive Together action: ${action || 'none'}`,
-        400,
-        'INVALID_ARGUMENT'
-      );
-    }
-
     // 4. Privileged Firestore Execution
     const firestore = new FirestoreClient({
       projectId,
@@ -159,6 +155,28 @@ export default {
     });
 
     try {
+      if (isDeleteAccountRoute) {
+        const confirmation = input.confirmation;
+        if (confirmation !== 'DELETE_MY_ACCOUNT') {
+          return errorResponse(
+            'Account deletion confirmation is required.',
+            400,
+            'INVALID_ARGUMENT'
+          );
+        }
+        const dependencies = createGoogleAccountDeletionDependencies(env, firestore);
+        await deleteVerifiedAccount(user.uid, dependencies);
+        return jsonResponse({ result: { deleted: true } }, 200);
+      }
+
+      const action = input.action;
+      if (!action || typeof action !== 'string' || !ALLOWED_ACTIONS.has(action)) {
+        return errorResponse(
+          `Invalid or unsupported Drive Together action: ${action || 'none'}`,
+          400,
+          'INVALID_ARGUMENT'
+        );
+      }
       const result = await handleDriveTogetherAction(firestore, env, user.uid, input);
       return jsonResponse({ result }, 200);
     } catch (e: any) {

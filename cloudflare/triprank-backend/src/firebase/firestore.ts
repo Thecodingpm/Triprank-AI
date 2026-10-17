@@ -533,4 +533,184 @@ export class FirestoreClient {
     }
     return map;
   }
+
+  /** Account-erasure support: find documents whose trusted field matches UID. */
+  async findAccountDocuments(
+    collectionId: string,
+    fieldPath: string,
+    op: 'EQUAL' | 'ARRAY_CONTAINS',
+    uid: string,
+    allDescendants = false
+  ): Promise<Array<{ path: string; data: Record<string, any> }>> {
+    const authHeader = await this.getAuthHeader();
+    const res = await this.fetcher(`${this.baseUrl}:runQuery`, {
+      method: 'POST',
+      headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId, allDescendants }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath },
+              op,
+              value: { stringValue: uid },
+            },
+          },
+        },
+      }),
+    });
+    if (!res.ok) {
+      throw new FirestoreRestError(
+        `Firestore ${collectionId} erasure query`,
+        res.status,
+        await res.text()
+      );
+    }
+    const items = (await res.json()) as Array<{
+      document?: { name: string; fields?: Record<string, FirestoreValue> };
+    }>;
+    return items.flatMap((item) => {
+      if (!item.document) return [];
+      return [{
+        path: item.document.name.replace(
+          /^projects\/[^/]+\/databases\/[^/]+\/documents\//,
+          ''
+        ),
+        data: firestoreDocumentToJs(item.document),
+      }];
+    });
+  }
+
+  /** Account-erasure support: remove one known document; missing is success. */
+  async eraseAccountDocument(documentPath: string): Promise<void> {
+    const authHeader = await this.getAuthHeader();
+    const res = await this.fetcher(
+      `${this.baseUrl}/${documentPath.replace(/^\/+/, '')}`,
+      { method: 'DELETE', headers: { Authorization: authHeader } }
+    );
+    if (!res.ok && res.status !== 404) {
+      throw new FirestoreRestError(
+        'Firestore account document deletion',
+        res.status,
+        await res.text()
+      );
+    }
+  }
+
+  /** Account-erasure support: patch only specified fields on a shared document. */
+  async patchAccountDocument(
+    documentPath: string,
+    data: Record<string, any>
+  ): Promise<void> {
+    const authHeader = await this.getAuthHeader();
+    const url = new URL(`${this.baseUrl}/${documentPath.replace(/^\/+/, '')}`);
+    for (const fieldPath of Object.keys(data)) {
+      url.searchParams.append('updateMask.fieldPaths', fieldPath);
+    }
+    const res = await this.fetcher(
+      url.toString(),
+      {
+        method: 'PATCH',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify(jsToFirestoreDocument(data)),
+      }
+    );
+    if (!res.ok) {
+      throw new FirestoreRestError(
+        'Firestore shared document update',
+        res.status,
+        await res.text()
+      );
+    }
+  }
+
+  private async listAccountChildDocuments(
+    collectionPath: string
+  ): Promise<Array<{ path: string }>> {
+    const authHeader = await this.getAuthHeader();
+    const documents: Array<{ path: string }> = [];
+    let pageToken = '';
+    do {
+      const url = new URL(`${this.baseUrl}/${collectionPath.replace(/^\/+/, '')}`);
+      url.searchParams.set('pageSize', '300');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const res = await this.fetcher(url.toString(), {
+        headers: { Authorization: authHeader },
+      });
+      if (!res.ok) {
+        if (res.status === 404) return documents;
+        throw new FirestoreRestError(
+          'Firestore account child listing',
+          res.status,
+          await res.text()
+        );
+      }
+      const body = (await res.json()) as {
+        documents?: Array<{ name: string }>;
+        nextPageToken?: string;
+      };
+      documents.push(
+        ...(body.documents || []).map((document) => ({
+          path: document.name.replace(
+            /^projects\/[^/]+\/databases\/[^/]+\/documents\//,
+            ''
+          ),
+        }))
+      );
+      pageToken = body.nextPageToken || '';
+    } while (pageToken);
+    return documents;
+  }
+
+  /** Lists one known top-level collection for legacy account-owned IDs. */
+  async listAccountCollectionDocuments(
+    collectionPath: string
+  ): Promise<Array<{ path: string }>> {
+    return this.listAccountChildDocuments(collectionPath);
+  }
+
+  private async listAccountChildCollectionIds(documentPath: string): Promise<string[]> {
+    const authHeader = await this.getAuthHeader();
+    const collectionIds: string[] = [];
+    let pageToken = '';
+    do {
+      const res = await this.fetcher(
+        `${this.baseUrl}/${documentPath.replace(/^\/+/, '')}:listCollectionIds`,
+        {
+          method: 'POST',
+          headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pageSize: 100, pageToken: pageToken || undefined }),
+        }
+      );
+      if (!res.ok) {
+        if (res.status === 404) return collectionIds;
+        throw new FirestoreRestError(
+          'Firestore account collection listing',
+          res.status,
+          await res.text()
+        );
+      }
+      const body = (await res.json()) as {
+        collectionIds?: string[];
+        nextPageToken?: string;
+      };
+      collectionIds.push(...(body.collectionIds || []));
+      pageToken = body.nextPageToken || '';
+    } while (pageToken);
+    return collectionIds;
+  }
+
+  /** Recursively removes only the explicitly supplied user's document tree. */
+  async eraseAccountDocumentTree(documentPath: string): Promise<void> {
+    const childCollections = await this.listAccountChildCollectionIds(documentPath);
+    for (const collectionId of childCollections) {
+      const children = await this.listAccountChildDocuments(
+        `${documentPath}/${collectionId}`
+      );
+      for (const child of children) {
+        await this.eraseAccountDocumentTree(child.path);
+      }
+    }
+    await this.eraseAccountDocument(documentPath);
+  }
 }
