@@ -92,6 +92,11 @@ class ZeroTripLocationPreview extends ConsumerWidget {
         theme: TripPreviewMapStyle.previewTheme.copyWith(
           showLocationPuck: true,
           isInteractive: false,
+          // previewTheme hides street/place labels so a recorded route
+          // isn't competing with text — but there's no route here, just
+          // the user's surroundings, so labels are what makes this card
+          // useful instead of an abstract dark shape.
+          hideLabels: false,
         ),
         vehicleState: MapVehicleState(
           position: coordinate,
