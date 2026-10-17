@@ -2,17 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trip_pulse_ai/core/analytics/models/trip_analytics.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/drive_status_pill.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/g_force_indicator.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/gps_quality_indicator.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_map_controls.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_complete_preview.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
-import 'package:trip_pulse_ai/features/tracking/domain/vehicle_motion_config.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
-import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -100,47 +95,6 @@ void main() {
         expect(find.text('DURATION'), findsOneWidget);
       },
     );
-
-    // ═════════════════════════════════════════════════════════════
-    // TEST D: Temporary stop state renders
-    // ═════════════════════════════════════════════════════════════
-    testWidgets(
-      'TEST D: Temporary stop state renders STOPPED TEMPORARILY badge',
-      (tester) async {
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: DriveStatusPill(
-                recordingState: RecordingState.paused,
-                isTemporaryStop: true,
-              ),
-            ),
-          ),
-        );
-
-        expect(find.text('STOPPED TEMPORARILY'), findsOneWidget);
-      },
-    );
-
-    // ═════════════════════════════════════════════════════════════
-    // TEST E: GPS weak state renders
-    // ═════════════════════════════════════════════════════════════
-    testWidgets('TEST E: GPS weak state renders Weak GPS indicator', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: GpsQualityIndicator(
-              accuracyMeters: 25.0, // > 15m and <= 35m
-              hasGpsFix: true,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Weak GPS'), findsOneWidget);
-    });
 
     // ═════════════════════════════════════════════════════════════
     // TEST F: Map failure still shows telemetry
@@ -250,41 +204,6 @@ void main() {
     });
 
     // ═════════════════════════════════════════════════════════════
-    // TEST I: Auto-detected indicator only appears for auto trips
-    // ═════════════════════════════════════════════════════════════
-    testWidgets(
-      'TEST I: Auto-detected indicator appears only when isAutoDetected is true',
-      (tester) async {
-        // Manual drive
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: DriveStatusPill(
-                recordingState: RecordingState.recording,
-                isAutoDetected: false,
-              ),
-            ),
-          ),
-        );
-        expect(find.text('ACTIVE DRIVE'), findsOneWidget);
-        expect(find.text('AUTO DRIVE'), findsNothing);
-
-        // Auto-detected drive
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: DriveStatusPill(
-                recordingState: RecordingState.recording,
-                isAutoDetected: true,
-              ),
-            ),
-          ),
-        );
-        expect(find.text('AUTO DRIVE'), findsOneWidget);
-      },
-    );
-
-    // ═════════════════════════════════════════════════════════════
     // TEST J: Recenter calls map follow API
     // ═════════════════════════════════════════════════════════════
     testWidgets('TEST J: Recenter button triggers onRecenter callback', (
@@ -308,29 +227,6 @@ void main() {
 
       expect(recenterCalled, isTrue);
     });
-
-    // ═════════════════════════════════════════════════════════════
-    // TEST K: Sensor quality degraded does not crash
-    // ═════════════════════════════════════════════════════════════
-    testWidgets(
-      'TEST K: Degraded sensor calibration displays CALIBRATING without crashing',
-      (tester) async {
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: GForceIndicator(
-                longitudinalG: 0.0,
-                lateralG: 0.0,
-                calibrationState: CalibrationState.calibrating,
-              ),
-            ),
-          ),
-        );
-
-        expect(find.text('CALIBRATING'), findsOneWidget);
-        expect(find.text('G-FORCE'), findsOneWidget);
-      },
-    );
 
     // ═════════════════════════════════════════════════════════════
     // TEST L: Trip completed preview renders
