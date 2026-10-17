@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -155,6 +156,56 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
+  Future<void> _linkWithAppleOnboarding() async {
+    if (_isLinkingAccount || _busy) return;
+    setState(() {
+      _isLinkingAccount = true;
+      _error = null;
+    });
+    final profileService = ref.read(userProfileServiceProvider);
+    try {
+      await profileService.linkWithApple();
+      final email = profileService.linkedEmail;
+      final name = await profileService.getDisplayName();
+      if (mounted) {
+        setState(() {
+          _isLinkingAccount = false;
+          _linkedEmail = email;
+          if (_name.text.isEmpty &&
+              name.isNotEmpty &&
+              name.toLowerCase() != 'driver') {
+            _name.text = name;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '✓ Profile connected with Apple${email != null ? ' ($email)' : ''}',
+            ),
+            backgroundColor: const Color(0xFF2ECC71),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLinkingAccount = false);
+        final msg = e.toString();
+        if (!msg.contains('cancelled') && !msg.contains('canceled')) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                e is FirebaseAuthException
+                    ? (e.message ?? 'Failed to connect Apple account')
+                    : 'Failed to connect Apple account',
+              ),
+              backgroundColor: const Color(0xFFFF4757),
+            ),
+          );
+        }
+      }
+    }
+  }
+
   Future<void> _openEmailLinkSheet() async {
     final linkedEmail = await showModalBottomSheet<String>(
       context: context,
@@ -256,37 +307,41 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     try {
       final service = ref.read(userProfileServiceProvider);
       await service.ensureAuthenticated();
-      if (!await service.isNameAvailable(name)) {
-        if (mounted) {
-          setState(() => _error = 'That name is taken. Try another.');
-        }
-        return;
-      }
-      await service.saveDisplayName(name);
-      await service.saveAvatarId(_avatar);
+
       final previous = await service.getLocation();
-      await service.saveLocation(
-        city: previous['countryCode'] == _countryCode
-            ? previous['city'] ?? ''
-            : '',
-        state: previous['countryCode'] == _countryCode
-            ? previous['state'] ?? ''
-            : '',
-        country: _country,
-        countryCode: _countryCode ?? '',
-        region: previous['countryCode'] == _countryCode
-            ? previous['region'] ?? ''
-            : '',
-      );
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
       await prefs.setInt('onboarding_driving_focus', _focus!);
       await prefs.setString('onboarding_driving_frequency', _frequency!);
-      await service.saveVehicleType(_ride!);
-      await service.saveOnboardingPreferences(
-        drivingFocus: _focus!,
-        drivingFrequency: _frequency!,
-      );
+
+      // saveDisplayName's own transaction already enforces uniqueness and
+      // throws the same "taken" message _nameFailure expects, so there's no
+      // need to pay for a separate isNameAvailable round trip here too — the
+      // live debounced check while typing already covers that UX. The rest
+      // are independent fields on the same doc; run them together instead
+      // of four sequential round trips.
+      await service.saveDisplayName(name);
+      await Future.wait([
+        service.saveAvatarId(_avatar),
+        service.saveLocation(
+          city: previous['countryCode'] == _countryCode
+              ? previous['city'] ?? ''
+              : '',
+          state: previous['countryCode'] == _countryCode
+              ? previous['state'] ?? ''
+              : '',
+          country: _country,
+          countryCode: _countryCode ?? '',
+          region: previous['countryCode'] == _countryCode
+              ? previous['region'] ?? ''
+              : '',
+        ),
+        service.saveVehicleType(_ride!),
+        service.saveOnboardingPreferences(
+          drivingFocus: _focus!,
+          drivingFrequency: _frequency!,
+        ),
+      ]);
       if (mounted) _next();
     } catch (error) {
       if (mounted) {
@@ -1348,6 +1403,63 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           ),
                                   ),
                                 ),
+                                if (!kIsWeb &&
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.iOS) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 52,
+                                    child: OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        backgroundColor: const Color(
+                                          0xFF18181A,
+                                        ),
+                                        side: const BorderSide(
+                                          color: Color(0xFF333333),
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: _isLinkingAccount
+                                          ? null
+                                          : _linkWithAppleOnboarding,
+                                      child: _isLinkingAccount
+                                          ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Icon(
+                                                  Icons.apple,
+                                                  size: 20,
+                                                  color: Colors.white,
+                                                ),
+                                                SizedBox(width: 12),
+                                                Text(
+                                                  'Continue with Apple',
+                                                  style: TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight:
+                                                        FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(height: 12),
                                 SizedBox(
                                   width: double.infinity,
