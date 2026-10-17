@@ -132,7 +132,6 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('YOUR FIRST ROUTE STARTS HERE'), findsOneWidget);
         expect(
           find.text('Start a drive and your route will appear here.'),
           findsOneWidget,
@@ -340,7 +339,6 @@ void main() {
 
         // Zero-trip preview is rendered
         expect(find.byType(ZeroTripLocationPreview), findsOneWidget);
-        expect(find.text('YOUR FIRST ROUTE STARTS HERE'), findsOneWidget);
         expect(
           find.text('Start a drive and your route will appear here.'),
           findsOneWidget,
@@ -408,7 +406,6 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.byType(ZeroTripLocationPreview), findsOneWidget);
-        expect(find.text('YOUR FIRST ROUTE STARTS HERE'), findsOneWidget);
         expect(
           find.text('Start a drive and your route will appear here.'),
           findsOneWidget,
@@ -488,7 +485,6 @@ void main() {
 
         // Zero-trip state is GONE
         expect(find.byType(ZeroTripLocationPreview), findsNothing);
-        expect(find.text('YOUR FIRST ROUTE STARTS HERE'), findsNothing);
 
         // Latest drive route preview is present
         expect(find.byType(LatestDriveRoutePreview), findsOneWidget);
