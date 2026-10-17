@@ -1858,7 +1858,12 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
     body: Stack(
       fit: StackFit.expand,
       children: [
-        const _CrossfadeHeroBackdrop(),
+        const Image(
+          image: AssetImage('assets/images/triprank_hero_welcome.jpg'),
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          excludeFromSemantics: true,
+        ),
         const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1878,25 +1883,21 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: Center(
-                    child: Semantics(
-                      label: 'TripRank',
-                      child: const Image(
-                        image: AssetImage('assets/icons/app_icon_glyph.png'),
-                        width: 40,
-                        height: 40,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
+                Semantics(
+                  label: 'TripRank',
+                  child: const Image(
+                    image: AssetImage('assets/icons/app_icon_glyph.png'),
+                    width: 40,
+                    height: 40,
+                    excludeFromSemantics: true,
                   ),
                 ),
                 const SizedBox(height: 32),
                 const Text(
                   'Make every\ndrive count.',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 36,
@@ -1982,65 +1983,6 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
       ],
     ),
   );
-}
-
-/// Slowly crossfades between a few hero car photos on the welcome screen,
-/// instead of showing a single static image.
-class _CrossfadeHeroBackdrop extends StatefulWidget {
-  const _CrossfadeHeroBackdrop();
-
-  @override
-  State<_CrossfadeHeroBackdrop> createState() =>
-      _CrossfadeHeroBackdropState();
-}
-
-class _CrossfadeHeroBackdropState extends State<_CrossfadeHeroBackdrop> {
-  static const _images = [
-    'assets/images/onboarding_sports_car.jpg',
-    'assets/images/triprank_hero_welcome.jpg',
-    'assets/images/onboarding_car.jpg',
-  ];
-  static const _holdDuration = Duration(seconds: 5);
-  static const _crossfadeDuration = Duration(milliseconds: 1400);
-
-  int _activeIndex = 0;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(_holdDuration, (_) {
-      if (!mounted) return;
-      setState(() => _activeIndex = (_activeIndex + 1) % _images.length);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (var i = 0; i < _images.length; i++)
-          AnimatedOpacity(
-            opacity: i == _activeIndex ? 1.0 : 0.0,
-            duration: _crossfadeDuration,
-            curve: Curves.easeInOut,
-            child: Image.asset(
-              _images[i],
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              excludeFromSemantics: true,
-            ),
-          ),
-      ],
-    );
-  }
 }
 
 class _OnboardingBackdrop extends StatelessWidget {
