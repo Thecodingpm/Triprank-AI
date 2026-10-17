@@ -33,6 +33,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _loadingMessage;
 
   @override
   void dispose() {
@@ -53,6 +54,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _loadingMessage = null;
     });
 
     try {
@@ -60,21 +62,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
       if (isGoogle) {
         final isNewAccount = await profileService.signInWithGoogle();
-        if (isNewAccount) {
-          await profileService.discardJustCreatedAccount();
-          throw FirebaseAuthException(
-            code: 'user-not-found',
-            message: 'No account found with this Google account.',
-          );
+        // Google/Apple don't have a separate "sign up" step to tap
+        // instead — tapping the button here is already the deliberate,
+        // explicit action, so just continue rather than making the user
+        // go find a different button. Just say so, instead of doing it
+        // silently like before.
+        if (isNewAccount && mounted) {
+          setState(() => _loadingMessage = 'Setting up your account…');
         }
       } else if (isApple) {
         final isNewAccount = await profileService.signInWithApple();
-        if (isNewAccount) {
-          await profileService.discardJustCreatedAccount();
-          throw FirebaseAuthException(
-            code: 'user-not-found',
-            message: 'No account found with this Apple ID.',
-          );
+        if (isNewAccount && mounted) {
+          setState(() => _loadingMessage = 'Setting up your account…');
         }
       } else {
         await profileService.signInWithEmail(email!, password!);
@@ -89,10 +88,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         );
       }
 
-      // An existing account can still be mid-onboarding (linked but never
-      // finished picking a display name) — send those to onboarding rather
-      // than an empty dashboard. A brand-new identity is handled above and
-      // never reaches this check.
+      // A brand-new Google/Apple identity (just created above) or an
+      // existing account that's still mid-onboarding (linked but never
+      // finished picking a display name) both land here without a
+      // profile — send them to onboarding rather than an empty dashboard.
       final hasProfile = await profileService.isSetupDone();
       if (!hasProfile) {
         if (mounted) {
@@ -132,11 +131,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             _errorMessage = null;
           } else {
             _errorMessage = switch (e.code) {
-              // Google/Apple set their own message above (no email
-              // involved), so fall back to it instead of hardcoding
-              // "...this email" for every provider.
-              'user-not-found' =>
-                e.message ?? 'No account found with this email.',
+              'user-not-found' => 'No account found with this email.',
               'wrong-password' => 'Incorrect password.',
               'invalid-credential' => 'Invalid email or password.',
               'invalid-email' => 'Invalid email address.',
@@ -556,14 +551,32 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             Positioned.fill(
               child: Container(
                 color: Colors.black.withValues(alpha: 0.75),
-                child: const Center(
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (_loadingMessage != null) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _loadingMessage!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
