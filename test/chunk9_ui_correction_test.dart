@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/drive_status_pill.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
@@ -15,6 +15,12 @@ import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(
+    () => SharedPreferences.setMockInitialValues({
+      'has_seen_first_launch_paywall': true,
+    }),
+  );
 
   group('TripRank V2 — Chunk 9 UI Correction Verification Suite', () {
     // ─────────────────────────────────────────────────────────────────────────
@@ -33,9 +39,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         // Traditional TripRank dashboard elements are present (Tax card removed in refinement)
-        expect(find.text('START TRIP'), findsOneWidget);
-        expect(find.text('SCORE'), findsOneWidget);
-        expect(find.text('TRIP HISTORY'), findsOneWidget);
+        expect(find.text('Start trip'), findsOneWidget);
+        expect(find.text('Driver score'), findsOneWidget);
+        expect(find.text('Latest Drive'), findsOneWidget);
         expect(find.text('TAX & MILEAGE LOG'), findsNothing);
       },
     );
@@ -83,7 +89,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.byType(ActiveDriveView), findsNothing);
-        expect(find.text('START TRIP'), findsOneWidget);
+        expect(find.text('Start trip'), findsOneWidget);
 
         // Trigger recording state
         container.read(tripRecordingProvider.notifier).state = container
@@ -253,8 +259,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         // In idle state, bottom nav bar is visible
-        expect(find.text('DASH'), findsOneWidget);
-        expect(find.text('DATA'), findsOneWidget);
+        expect(find.text('Dash'), findsOneWidget);
+        expect(find.text('Friends'), findsOneWidget);
 
         // Trigger active recording state
         container.read(tripRecordingProvider.notifier).state = container
@@ -264,8 +270,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
 
         // During active drive, bottom nav bar is hidden to prevent clutter
-        expect(find.text('DASH'), findsNothing);
-        expect(find.text('DATA'), findsNothing);
+        expect(find.text('Dash'), findsNothing);
+        expect(find.text('Friends'), findsNothing);
 
         // End drive back to idle
         container.read(tripRecordingProvider.notifier).state = container
@@ -275,8 +281,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
 
         // Bottom nav is restored
-        expect(find.text('DASH'), findsOneWidget);
-        expect(find.text('DATA'), findsOneWidget);
+        expect(find.text('Dash'), findsOneWidget);
+        expect(find.text('Friends'), findsOneWidget);
       },
     );
 
@@ -345,8 +351,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       // 3. Normal dashboard flow is restored
-      expect(find.text('START TRIP'), findsOneWidget);
-      expect(find.text('SCORE'), findsOneWidget);
+      expect(find.text('Start trip'), findsOneWidget);
+      expect(find.text('Driver score'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -422,35 +428,6 @@ void main() {
       expect(find.text('45'), findsOneWidget);
       expect(find.text('5.2 km'), findsOneWidget);
       expect(find.text('08:15'), findsOneWidget);
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // TEST M: Existing theme tokens are used
-    // ─────────────────────────────────────────────────────────────────────────
-    testWidgets('TEST M: Existing theme tokens are strictly preserved', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: DriveStatusPill(
-              recordingState: RecordingState.recording,
-              isAutoDetected: false,
-            ),
-          ),
-        ),
-      );
-
-      // Verify theme colors: TripRank Amber (0xFFFFB800) and Dark Container (0xEE111111)
-      final containerFinder = find.byType(Container).first;
-      final container = tester.widget<Container>(containerFinder);
-      final decoration = container.decoration as BoxDecoration;
-
-      expect(decoration.color, const Color(0xEE111111));
-      expect(
-        decoration.border?.top.color,
-        const Color(0xFFFFB800).withValues(alpha: 0.5),
-      );
     });
 
     // ─────────────────────────────────────────────────────────────────────────

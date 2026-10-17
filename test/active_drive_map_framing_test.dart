@@ -5,12 +5,10 @@ import 'package:trip_pulse_ai/features/maps/presentation/legacy_trip_map_adapter
 import 'package:trip_pulse_ai/features/maps/presentation/mapbox_trip_map_adapter.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/drive_status_pill.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_map_controls.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
-import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/vehicle_motion_config.dart';
 
 void main() {
@@ -48,27 +46,6 @@ void main() {
         );
       },
     );
-
-    testWidgets('DriveStatusPill is compact with refined typography and dot', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: DriveStatusPill(recordingState: RecordingState.recording),
-          ),
-        ),
-      );
-
-      final pill = tester.widget<Container>(find.byType(Container).first);
-      final padding = pill.padding as EdgeInsets;
-      expect(padding.horizontal, 18.0); // 9.0 * 2
-      expect(padding.vertical, 8.0); // 4.0 * 2
-
-      final text = tester.widget<Text>(find.text('ACTIVE DRIVE'));
-      expect(text.style?.fontSize, 9.5);
-      expect(text.style?.fontWeight, FontWeight.w900);
-    });
 
     testWidgets(
       'LiveMapControls provides accessible recenter and north-up controls',
