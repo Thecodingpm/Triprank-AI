@@ -9,10 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
+import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provider.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
+import 'package:trip_pulse_ai/ui/friends/widgets/destination_search_sheet.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
 import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
@@ -68,6 +70,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  Future<void> _promptStartTrip() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF111318),
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => const _StartTripChoiceSheet(),
+    );
+    if (!mounted || choice == null) return;
+
+    if (choice == 'destination') {
+      final destination = await DestinationSearchSheet.show(context);
+      if (!mounted) return;
+      if (destination != null) {
+        ref.read(soloDestinationProvider.notifier).state = destination;
+      }
+    }
+
+    await _handleStartTrip();
   }
 
   Future<void> _handleStartTrip() async {
@@ -198,7 +224,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               key: const ValueKey('idle_dashboard_view'),
               keyHelmet: _keyHelmet,
               keyStartTrip: _keyStartTrip,
-              onStartTrip: _handleStartTrip,
+              onStartTrip: _promptStartTrip,
             ),
     );
   }
@@ -388,6 +414,132 @@ class _HeaderState extends ConsumerState<_Header> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Start Trip choice — drive now, or pick a destination first (like a map app)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _StartTripChoiceSheet extends StatelessWidget {
+  const _StartTripChoiceSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Start a trip',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _StartTripChoiceRow(
+              icon: Icons.radio_button_checked_rounded,
+              title: 'Just drive',
+              subtitle: 'Start now, no destination needed.',
+              onTap: () => Navigator.of(context).pop('drive'),
+            ),
+            const SizedBox(height: 10),
+            _StartTripChoiceRow(
+              icon: Icons.location_on_rounded,
+              title: 'Set a destination',
+              subtitle: 'Pick where you\'re headed, like a map app.',
+              onTap: () => Navigator.of(context).pop('destination'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StartTripChoiceRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _StartTripChoiceRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1A1C21),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF2A2D33), width: 1),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF111318),
+                  border: Border.all(
+                    color: const Color(0xFF2A2D33),
+                    width: 1,
+                  ),
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white38,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

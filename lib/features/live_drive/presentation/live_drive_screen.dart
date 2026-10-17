@@ -22,6 +22,7 @@ import 'package:trip_pulse_ai/features/drive_together/data/drive_together_reposi
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_progress.dart';
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
+import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provider.dart';
 import 'package:trip_pulse_ai/services/leaderboard/score_submission_helper.dart';
 import 'package:trip_pulse_ai/services/review/app_review_service.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
@@ -383,6 +384,42 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
           });
         }
       }
+    } else {
+      // Solo trip with an optional destination set from the dashboard.
+      final soloDestination = ref.watch(soloDestinationProvider);
+      if (soloDestination != null) {
+        customMarkers.add(
+          MapCustomMarker(
+            id: 'solo_destination',
+            coordinate: MapCoordinate(
+              soloDestination.latitude,
+              soloDestination.longitude,
+            ),
+            width: 140,
+            height: 44,
+            child: DestinationMapPin(destination: soloDestination),
+          ),
+        );
+
+        if (isRecording && lastPoint != null) {
+          final arrived = _arrivalDetector.evaluateSample(
+            latitude: lastPoint.latitude,
+            longitude: lastPoint.longitude,
+            speedKmh: speedometer.currentSpeedKmh,
+            accuracyMeters: lastPoint.accuracy,
+            sampleTimestamp: lastPoint.timestamp,
+            destination: soloDestination,
+            now: DateTime.now(),
+          );
+          if (arrived) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _triggerEventBanner(
+                'Arrived at ${soloDestination.name.split(',').first}!',
+              );
+            });
+          }
+        }
+      }
     }
 
     return Scaffold(
@@ -416,7 +453,6 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     outerRouteColor: Color(0xB3000000),
                     outerRouteWidth: 7,
                     showStartEndMarkers: false,
-                    useNavigationPointer: true,
                   ),
                   showStartEndMarkers: false,
                   route: domainRoute,
@@ -692,6 +728,8 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                           final trip = await ref
                               .read(tripRecordingProvider.notifier)
                               .stopTrip();
+                          ref.read(soloDestinationProvider.notifier).state =
+                              null;
                           if (trip == null) {
                             if (mounted && context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -723,6 +761,8 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                           ref
                               .read(tripRecordingProvider.notifier)
                               .discardTrip();
+                          ref.read(soloDestinationProvider.notifier).state =
+                              null;
                         },
                       ),
                     ],

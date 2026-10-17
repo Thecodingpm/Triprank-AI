@@ -1858,12 +1858,7 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
     body: Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          'assets/images/onboarding_sports_car.jpg',
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          excludeFromSemantics: true,
-        ),
+        const _CrossfadeHeroBackdrop(),
         const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1885,14 +1880,18 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'TripRank',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    fontStyle: FontStyle.italic,
-                    letterSpacing: -0.7,
+                SizedBox(
+                  width: double.infinity,
+                  child: Center(
+                    child: Semantics(
+                      label: 'TripRank',
+                      child: const Image(
+                        image: AssetImage('assets/icons/app_icon_glyph.png'),
+                        width: 40,
+                        height: 40,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 32),
@@ -1983,6 +1982,65 @@ class _HeroWelcomePageState extends State<_HeroWelcomePage> {
       ],
     ),
   );
+}
+
+/// Slowly crossfades between a few hero car photos on the welcome screen,
+/// instead of showing a single static image.
+class _CrossfadeHeroBackdrop extends StatefulWidget {
+  const _CrossfadeHeroBackdrop();
+
+  @override
+  State<_CrossfadeHeroBackdrop> createState() =>
+      _CrossfadeHeroBackdropState();
+}
+
+class _CrossfadeHeroBackdropState extends State<_CrossfadeHeroBackdrop> {
+  static const _images = [
+    'assets/images/onboarding_sports_car.jpg',
+    'assets/images/triprank_hero_welcome.jpg',
+    'assets/images/onboarding_car.jpg',
+  ];
+  static const _holdDuration = Duration(seconds: 5);
+  static const _crossfadeDuration = Duration(milliseconds: 1400);
+
+  int _activeIndex = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(_holdDuration, (_) {
+      if (!mounted) return;
+      setState(() => _activeIndex = (_activeIndex + 1) % _images.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (var i = 0; i < _images.length; i++)
+          AnimatedOpacity(
+            opacity: i == _activeIndex ? 1.0 : 0.0,
+            duration: _crossfadeDuration,
+            curve: Curves.easeInOut,
+            child: Image.asset(
+              _images[i],
+              fit: BoxFit.cover,
+              alignment: Alignment.center,
+              excludeFromSemantics: true,
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _OnboardingBackdrop extends StatelessWidget {
