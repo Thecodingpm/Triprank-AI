@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,7 +45,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _locationGranted = false;
   bool _automaticTripsEnabled = false;
   String? _error;
-  bool _isLinkingAccount = false;
+  // Which provider's sign-in is currently in flight (null = none) — tracked
+  // per-provider rather than one shared flag so tapping Google doesn't also
+  // light up the Apple button's spinner, and vice versa.
+  String? _linkingProvider;
   String? _linkedEmail;
   Timer? _nameDebounce;
   bool _checkingName = false;
@@ -107,9 +111,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _linkWithGoogleOnboarding() async {
-    if (_isLinkingAccount || _busy) return;
+    if (_linkingProvider != null || _busy) return;
     setState(() {
-      _isLinkingAccount = true;
+      _linkingProvider = 'google';
       _error = null;
     });
     final profileService = ref.read(userProfileServiceProvider);
@@ -119,7 +123,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final name = await profileService.getDisplayName();
       if (mounted) {
         setState(() {
-          _isLinkingAccount = false;
+          _linkingProvider = null;
           _linkedEmail = email;
           if (_name.text.isEmpty &&
               name.isNotEmpty &&
@@ -138,7 +142,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLinkingAccount = false);
+        setState(() => _linkingProvider = null);
         final msg = e.toString();
         if (!msg.contains('cancelled') && !msg.contains('canceled')) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -157,9 +161,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _linkWithAppleOnboarding() async {
-    if (_isLinkingAccount || _busy) return;
+    if (_linkingProvider != null || _busy) return;
     setState(() {
-      _isLinkingAccount = true;
+      _linkingProvider = 'apple';
       _error = null;
     });
     final profileService = ref.read(userProfileServiceProvider);
@@ -169,7 +173,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final name = await profileService.getDisplayName();
       if (mounted) {
         setState(() {
-          _isLinkingAccount = false;
+          _linkingProvider = null;
           _linkedEmail = email;
           if (_name.text.isEmpty &&
               name.isNotEmpty &&
@@ -188,7 +192,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLinkingAccount = false);
+        setState(() => _linkingProvider = null);
         final msg = e.toString();
         if (!msg.contains('cancelled') && !msg.contains('canceled')) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -577,47 +581,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
       ],
     ),
-  );
-
-  Widget _benefitRow(IconData icon, String title, String subtitle) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: const Color(0xFF1D1D1F),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF2C2C2C)),
-        ),
-        child: Icon(icon, color: Colors.white, size: 18),
-      ),
-      const SizedBox(width: 14),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                color: Color(0xFF909090),
-                fontSize: 12,
-                height: 1.35,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ],
   );
 
   Future<void> _finish() async {
@@ -1321,43 +1284,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   ),
                                 ),
                               ] else ...[
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF141414),
-                                    borderRadius: BorderRadius.circular(22),
-                                    border: Border.all(color: const Color(0xFF282828)),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      _benefitRow(
-                                        Icons.cloud_done_outlined,
-                                        'Cloud Backup',
-                                        'Safely preserve your vehicle garage, drive routes, and scores.',
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(vertical: 14),
-                                        child: Divider(color: Color(0xFF222222), height: 1),
-                                      ),
-                                      _benefitRow(
-                                        Icons.devices_rounded,
-                                        'Sync Across Devices',
-                                        'Log into any new phone and instantly restore all your data.',
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(vertical: 14),
-                                        child: Divider(color: Color(0xFF222222), height: 1),
-                                      ),
-                                      _benefitRow(
-                                        Icons.leaderboard_outlined,
-                                        'Verified Rank',
-                                        'Lock in your driver name on regional and national leaderboards.',
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 24),
                                 SizedBox(
                                   width: double.infinity,
                                   height: 52,
@@ -1370,8 +1296,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                         borderRadius: BorderRadius.circular(16),
                                       ),
                                     ),
-                                    onPressed: _isLinkingAccount ? null : _linkWithGoogleOnboarding,
-                                    child: _isLinkingAccount
+                                    onPressed: _linkingProvider != null
+                                        ? null
+                                        : _linkWithGoogleOnboarding,
+                                    child: _linkingProvider == 'google'
                                         ? const SizedBox(
                                             width: 20,
                                             height: 20,
@@ -1380,19 +1308,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                               color: Colors.white,
                                             ),
                                           )
-                                        : const Row(
+                                        : Row(
                                             mainAxisAlignment: MainAxisAlignment.center,
                                             children: [
-                                              Text(
-                                                'G',
-                                                style: TextStyle(
-                                                  fontSize: 18,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: Colors.white,
-                                                ),
+                                              SvgPicture.asset(
+                                                'assets/icons/google_logo.svg',
+                                                width: 18,
+                                                height: 18,
                                               ),
-                                              SizedBox(width: 12),
-                                              Text(
+                                              const SizedBox(width: 12),
+                                              const Text(
                                                 'Continue with Google',
                                                 style: TextStyle(
                                                   fontSize: 15,
@@ -1425,10 +1350,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           ),
                                         ),
                                       ),
-                                      onPressed: _isLinkingAccount
+                                      onPressed: _linkingProvider != null
                                           ? null
                                           : _linkWithAppleOnboarding,
-                                      child: _isLinkingAccount
+                                      child: _linkingProvider == 'apple'
                                           ? const SizedBox(
                                               width: 20,
                                               height: 20,
@@ -1460,31 +1385,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 12),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 52,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.white,
-                                      backgroundColor: const Color(0xFF18181A),
-                                      side: const BorderSide(color: Color(0xFF333333)),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
+                                const SizedBox(height: 20),
+                                Center(
+                                  child: TextButton(
+                                    onPressed: _linkingProvider != null
+                                        ? null
+                                        : _openEmailLinkSheet,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.white70,
                                     ),
-                                    icon: const Icon(Icons.email_outlined, size: 18),
-                                    label: const Text(
+                                    child: const Text(
                                       'Continue with Email',
                                       style: TextStyle(
-                                        fontSize: 15,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    onPressed: _isLinkingAccount ? null : _openEmailLinkSheet,
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 8),
                                 Center(
                                   child: TextButton(
                                     onPressed: () => Navigator.of(context).push(
