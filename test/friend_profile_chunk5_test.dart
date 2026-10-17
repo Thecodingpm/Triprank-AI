@@ -535,8 +535,9 @@ void main() {
       await tester.tap(find.text('CHALLENGE (1v1)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Driver Battle'), findsOneWidget);
-      expect(find.text('OK'), findsOneWidget);
+      expect(find.text('1V1 DRIVER BATTLE'), findsOneWidget);
+      expect(find.text('COMING SOON'), findsOneWidget);
+      expect(find.text('GOT IT'), findsOneWidget);
     });
 
     testWidgets('33. Non-friend cannot see active challenge action', (

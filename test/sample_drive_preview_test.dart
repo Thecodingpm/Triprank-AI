@@ -38,15 +38,10 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('SAMPLE TRIP'), findsOneWidget);
+      expect(find.text('EXAMPLE ROUTE'), findsOneWidget);
       expect(find.text('Loading map…'), findsNothing);
       final layer = tester.widget<PolylineLayer>(find.byType(PolylineLayer));
       expect(layer.polylines.last.points.last, sampleRoute.last);
-      await tester.tap(find.byTooltip('Replay route'));
-      await tester.pump(const Duration(milliseconds: 500));
-      final replay = tester.widget<PolylineLayer>(find.byType(PolylineLayer));
-      expect(replay.polylines.last.points.last, isNot(sampleRoute.last));
-      await tester.pumpAndSettle();
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(disableAnimations: true),

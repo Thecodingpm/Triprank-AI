@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,63 @@ import '../domain/map_models.dart';
 import '../domain/trip_map_theme.dart';
 import 'mapbox_trip_map_adapter.dart';
 import 'vehicle_marker_helper.dart';
+
+// Mapbox's world size at a given zoom is 512 * 2^zoom (the 512px reference
+// tile size used throughout mapbox-gl-native/-js), independent of this app.
+double _mercatorWorldSize(double zoom) => 512.0 * math.pow(2.0, zoom);
+
+double _mercatorX(double lngDeg) => (lngDeg + 180.0) / 360.0;
+
+double _mercatorY(double latDeg) {
+  final latRad = latDeg * math.pi / 180.0;
+  return 0.5 - math.log(math.tan(math.pi / 4.0 + latRad / 2.0)) / (2.0 * math.pi);
+}
+
+/// Projects [coordinate] to a screen offset using only the camera state the
+/// SDK already hands us synchronously on every frame (no platform-channel
+/// round trip) — this is what keeps custom markers in lockstep with the
+/// native map during a pan/zoom/rotate gesture instead of visibly lagging a
+/// frame or two behind it, which read as jitter during fast panning.
+/// Returns null when the camera is tilted (`pitch` != 0): the flat Mercator
+/// projection below doesn't account for perspective, so callers should fall
+/// back to the async `pixelForCoordinate` path in that case.
+@visibleForTesting
+Offset? projectMercatorCoordinate({
+  required MapCoordinate coordinate,
+  required double centerLng,
+  required double centerLat,
+  required double zoom,
+  required double bearingDeg,
+  required double pitchDeg,
+  required double viewportWidth,
+  required double viewportHeight,
+  double verticalAnchorOffset = 0.0,
+}) {
+  if (pitchDeg.abs() > 0.5) return null;
+
+  final worldSize = _mercatorWorldSize(zoom);
+  final markerWorldX = _mercatorX(coordinate.longitude) * worldSize;
+  final markerWorldY = _mercatorY(coordinate.latitude) * worldSize;
+  final centerWorldX = _mercatorX(centerLng) * worldSize;
+  final centerWorldY = _mercatorY(centerLat) * worldSize;
+
+  var dxWorld = markerWorldX - centerWorldX;
+  final dyWorld = markerWorldY - centerWorldY;
+  // Shortest path across the antimeridian rather than the long way around.
+  if (dxWorld > worldSize / 2.0) dxWorld -= worldSize;
+  if (dxWorld < -worldSize / 2.0) dxWorld += worldSize;
+
+  final bearingRad = bearingDeg * math.pi / 180.0;
+  final cosB = math.cos(bearingRad);
+  final sinB = math.sin(bearingRad);
+  final screenDx = dxWorld * cosB - dyWorld * sinB;
+  final screenDy = dxWorld * sinB + dyWorld * cosB;
+
+  return Offset(
+    viewportWidth / 2.0 + screenDx,
+    viewportHeight / 2.0 + verticalAnchorOffset + screenDy,
+  );
+}
 
 @visibleForTesting
 bool customMarkerCoordinatesChanged(
@@ -76,9 +134,20 @@ class MapboxTripMapView extends StatefulWidget {
 class _MapboxTripMapViewState extends State<MapboxTripMapView> {
   double _currentHeading = 0.0;
   MapCoordinate? _currentPos;
-  Offset? _freeMarkerPixel;
-  final Map<String, Offset> _customMarkerPixels = {};
+  // Marker screen positions live in their own ValueNotifiers rather than
+  // State fields driven by setState: during a gesture these update on
+  // every single camera-change tick, and routing that through setState
+  // would rebuild this whole widget's LayoutBuilder/Stack (including the
+  // MapWidget's subtree) every tick. ValueListenableBuilder below scopes
+  // the rebuild to just the small marker overlay instead.
+  final ValueNotifier<Offset?> _freeMarkerPixelNotifier =
+      ValueNotifier<Offset?>(null);
+  final ValueNotifier<Map<String, Offset>> _customMarkerPixelsNotifier =
+      ValueNotifier<Map<String, Offset>>(const {});
   bool _isUpdatingMarkers = false;
+  mb.CameraState? _liveCameraState;
+  Size? _lastViewportSize;
+  double _lastVerticalAnchorOffset = 0.0;
 
   @override
   void initState() {
@@ -105,6 +174,8 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
     _throttleTimer?.cancel();
     _isUpdatingMarkers = false;
     _pendingMarkerUpdate = false;
+    _freeMarkerPixelNotifier.dispose();
+    _customMarkerPixelsNotifier.dispose();
     widget.adapter.detachMapboxMap();
     super.dispose();
   }
@@ -115,12 +186,13 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       _pendingMarkerUpdate = true;
       return;
     }
-    // Custom markers are Flutter overlays reprojected from lat/lng on every
-    // camera event, so they must keep pace with the native map's own
-    // frame rate during a pan/zoom gesture or they visibly lag behind it.
-    // Previously this throttled to 50ms (20fps) while gesturing, which is
-    // what made markers look glitchy/laggy during fast pans.
-    const throttle = Duration(milliseconds: 16);
+    // _syncProjectMarkers() (called alongside this on every camera-change
+    // tick) is what actually keeps markers in lockstep with the map now —
+    // this async, platform-channel-based path only needs to run often
+    // enough to correct any drift (e.g. a tilted camera, where the sync
+    // projection bails out) or supply the first position before any camera
+    // event has fired. No need for it to chase the frame rate anymore.
+    const throttle = Duration(milliseconds: 200);
     _throttleTimer = Timer(throttle, () {
       if (!mounted) return;
       _updateFreeMarkerPosition();
@@ -194,14 +266,15 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
 
     Future.wait(futures).whenComplete(() {
       if (mounted) {
-        setState(() {
-          if (nextFreePixel != null) {
-            _freeMarkerPixel = nextFreePixel;
-          }
-          if (nextCustomPixels.isNotEmpty) {
-            _customMarkerPixels.addAll(nextCustomPixels);
-          }
-        });
+        if (nextFreePixel != null) {
+          _freeMarkerPixelNotifier.value = nextFreePixel;
+        }
+        if (nextCustomPixels.isNotEmpty) {
+          _customMarkerPixelsNotifier.value = {
+            ..._customMarkerPixelsNotifier.value,
+            ...nextCustomPixels,
+          };
+        }
       }
       _isUpdatingMarkers = false;
       if (_pendingMarkerUpdate && mounted) {
@@ -209,6 +282,72 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
         _scheduleMarkerUpdate();
       }
     });
+  }
+
+  /// Recomputes every custom marker's (and the free vehicle marker's)
+  /// screen position purely from cached state — no platform channel call —
+  /// so it's cheap enough to run on every single camera-change tick during
+  /// a gesture. Falls back to leaving positions as-is (the async path will
+  /// correct them) when the camera is tilted or we don't have everything
+  /// we need yet.
+  void _syncProjectMarkers() {
+    final camera = _liveCameraState;
+    final viewport = _lastViewportSize;
+    if (camera == null || viewport == null || !mounted) return;
+
+    final centerLng = camera.center.coordinates.lng.toDouble();
+    final centerLat = camera.center.coordinates.lat.toDouble();
+
+    final hasCustomVehicle =
+        widget.vehicleBuilder != null &&
+        !widget.useNativeLocationPuck &&
+        !widget.adapter.isFollowing &&
+        _currentPos != null;
+
+    Offset? nextFreePixel;
+    if (hasCustomVehicle) {
+      nextFreePixel = projectMercatorCoordinate(
+        coordinate: _currentPos!,
+        centerLng: centerLng,
+        centerLat: centerLat,
+        zoom: camera.zoom,
+        bearingDeg: camera.bearing,
+        pitchDeg: camera.pitch,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+        verticalAnchorOffset: _lastVerticalAnchorOffset,
+      );
+    }
+
+    final nextCustomPixels = <String, Offset>{};
+    for (final marker in widget.customMarkers) {
+      final projected = projectMercatorCoordinate(
+        coordinate: marker.coordinate,
+        centerLng: centerLng,
+        centerLat: centerLat,
+        zoom: camera.zoom,
+        bearingDeg: camera.bearing,
+        pitchDeg: camera.pitch,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+        verticalAnchorOffset: _lastVerticalAnchorOffset,
+      );
+      if (projected != null) {
+        nextCustomPixels[marker.id] = projected;
+      }
+    }
+
+    if (nextFreePixel == null && nextCustomPixels.isEmpty) return;
+
+    if (nextFreePixel != null) {
+      _freeMarkerPixelNotifier.value = nextFreePixel;
+    }
+    if (nextCustomPixels.isNotEmpty) {
+      _customMarkerPixelsNotifier.value = {
+        ..._customMarkerPixelsNotifier.value,
+        ...nextCustomPixels,
+      };
+    }
   }
 
   @override
@@ -244,8 +383,11 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       widget.customMarkers,
     )) {
       // Custom markers are Flutter overlays, so Mapbox does not reposition
-      // them when their coordinates change. Reproject without waiting for a
-      // camera event while retaining the existing camera-update throttle.
+      // them when their coordinates change. The camera hasn't moved, so
+      // reproject synchronously from the cached camera state when we have
+      // one instead of waiting on a platform-channel round trip; otherwise
+      // fall back to the async path (also retains the existing throttle).
+      _syncProjectMarkers();
       _scheduleMarkerUpdate();
     }
   }
@@ -267,6 +409,12 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
         final dy =
             (widget.viewportPadding.bottom - widget.viewportPadding.top) / 2.0;
         final targetY = height / 2.0 + dy;
+        // Cached for the synchronous per-frame projection in
+        // onCameraChangeListener/didUpdateWidget — viewport size and padding
+        // essentially never change mid-gesture, so this stays valid without
+        // needing to thread constraints through those callbacks.
+        _lastViewportSize = constraints.biggest;
+        _lastVerticalAnchorOffset = dy;
 
         final isFollowing =
             widget.adapter.isFollowing &&
@@ -348,10 +496,17 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                   _scheduleMarkerUpdate();
                 },
                 onCameraChangeListener: (cameraChangedEventData) {
+                  final camera = cameraChangedEventData.cameraState;
+                  _liveCameraState = camera;
                   if (!widget.adapter.isFollowing) {
+                    // Synchronous projection from the camera state the SDK
+                    // just handed us keeps markers in lockstep with the map
+                    // on every frame; the async path still runs underneath
+                    // as a periodic correction (e.g. for tilted camera,
+                    // where the flat projection above bails out).
+                    _syncProjectMarkers();
                     _scheduleMarkerUpdate();
                   }
-                  final camera = cameraChangedEventData.cameraState;
                   widget.onCameraChanged?.call(
                     MapCameraState(
                       center: MapCoordinate(
@@ -367,19 +522,25 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
               ),
             ),
 
-            // Custom markers (e.g. Friends live locations)
-            for (final marker in widget.customMarkers)
-              if (_customMarkerPixels.containsKey(marker.id))
-                Positioned(
-                  left:
-                      _customMarkerPixels[marker.id]!.dx - (marker.width / 2.0),
-                  top:
-                      _customMarkerPixels[marker.id]!.dy -
-                      (marker.height / 2.0),
-                  width: marker.width,
-                  height: marker.height,
-                  child: marker.child,
-                ),
+            // Custom markers (e.g. Friends live locations). Scoped to its
+            // own ValueListenableBuilder so a position update repaints only
+            // this small subtree, not the whole map view, on every tick.
+            ValueListenableBuilder<Map<String, Offset>>(
+              valueListenable: _customMarkerPixelsNotifier,
+              builder: (context, pixels, _) => Stack(
+                children: [
+                  for (final marker in widget.customMarkers)
+                    if (pixels.containsKey(marker.id))
+                      Positioned(
+                        left: pixels[marker.id]!.dx - (marker.width / 2.0),
+                        top: pixels[marker.id]!.dy - (marker.height / 2.0),
+                        width: marker.width,
+                        height: marker.height,
+                        child: marker.child,
+                      ),
+                ],
+              ),
+            ),
 
             // Mapbox already renders the live location puck. Only add a Flutter
             // overlay when the caller explicitly supplies a custom vehicle and
@@ -400,23 +561,28 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                 ),
               ),
 
-            // Live vehicle marker overlay when user is exploring with a custom vehicle builder
+            // Live vehicle marker overlay when user is exploring with a
+            // custom vehicle builder. Same ValueListenableBuilder scoping
+            // as the custom markers above.
             if (effectiveVehicle != null &&
                 !isFollowing &&
                 widget.vehicleBuilder != null &&
                 !widget.useNativeLocationPuck)
-              Positioned(
-                top: (_freeMarkerPixel?.dy ?? targetY) - 60.0,
-                left:
-                    (_freeMarkerPixel != null
-                        ? _freeMarkerPixel!.dx
-                        : (constraints.maxWidth / 2.0)) -
-                    60.0,
-                width: 120.0,
-                height: 120.0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: widget.vehicleBuilder!(context, effectiveVehicle),
+              ValueListenableBuilder<Offset?>(
+                valueListenable: _freeMarkerPixelNotifier,
+                builder: (context, freeMarkerPixel, _) => Positioned(
+                  top: (freeMarkerPixel?.dy ?? targetY) - 60.0,
+                  left:
+                      (freeMarkerPixel != null
+                          ? freeMarkerPixel.dx
+                          : (constraints.maxWidth / 2.0)) -
+                      60.0,
+                  width: 120.0,
+                  height: 120.0,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: widget.vehicleBuilder!(context, effectiveVehicle),
+                    ),
                   ),
                 ),
               ),

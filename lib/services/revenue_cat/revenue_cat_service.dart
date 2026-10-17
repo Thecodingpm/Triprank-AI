@@ -116,7 +116,7 @@ class RevenueCatService extends StateNotifier<RevenueCatState> {
       await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.error);
       if (!mounted) return;
 
-      // Google Play is the release target; iOS purchases remain unconfigured.
+      // Use the RevenueCat public SDK key for the active storefront.
       final apiKey = Platform.isAndroid
           ? AppConstants.revenueCatAndroidApiKey
           : AppConstants.revenueCatIosApiKey;

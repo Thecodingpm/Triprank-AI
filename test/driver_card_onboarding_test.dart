@@ -155,6 +155,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(profile.done, isTrue);
       expect(find.text('Dashboard destination'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
       expect(tester.takeException(), isNull);
     },
   );

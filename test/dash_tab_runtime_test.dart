@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
@@ -9,6 +10,10 @@ import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  SharedPreferences.setMockInitialValues({
+    'has_seen_first_launch_paywall': true,
+  });
 
   testWidgets(
     'When tapping DASH tab, DashboardScreen is rendered with authentic dashboard UI before recording',
@@ -55,7 +60,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // 1. Confirm DASH label is present in bottom bar
-      final dashTabFinder = find.text('DASH');
+      final dashTabFinder = find.text('Dash');
       expect(dashTabFinder, findsOneWidget);
 
       // 2. Tap DASH tab
@@ -67,8 +72,8 @@ void main() {
       expect(find.byType(DashboardScreen), findsOneWidget);
 
       // 4. Confirm classic dashboard components render when idle
-      expect(find.text('START TRIP'), findsOneWidget);
-      expect(find.text('SCORE'), findsOneWidget);
+      expect(find.text('Start trip'), findsOneWidget);
+      expect(find.text('Driver score'), findsOneWidget);
 
       // 5. Confirm map is NOT forced before trip starts
       expect(find.byType(ActiveDriveView), findsNothing);
