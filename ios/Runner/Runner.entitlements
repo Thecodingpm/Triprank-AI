@@ -2,13 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:triprank-46696.web.app</string>
 		<string>applinks:triprank.app</string>
 		<string>applinks:www.triprank.app</string>
 	</array>
-	<key>com.apple.developer.carplay-driving-task</key>
-	<true/>
+	<!-- com.apple.developer.carplay-driving-task removed temporarily:
+	     requires Apple's special approval, which this account doesn't
+	     have yet, and was blocking automatic signing for everything
+	     (including Sign In with Apple) since Xcode builds one profile
+	     with all entitlements together. Re-add once Apple approves
+	     access, or request it via Signing & Capabilities. -->
 </dict>
 </plist>

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
+import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 
 /// Manages anonymous user identity, display name, and location data.
 class UserProfileService {
@@ -44,17 +47,23 @@ class UserProfileService {
   final Future<void> Function()? beforeAccountChange;
   final FirebaseAuth? _injectedAuth;
   final FirebaseFirestore? _injectedFirestore;
+  final TrustedBackend? _injectedAccountBackend;
 
   UserProfileService({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
+    TrustedBackend? accountBackend,
     this.beforeAccountChange,
   }) : _injectedAuth = auth,
-       _injectedFirestore = firestore;
+       _injectedFirestore = firestore,
+       _injectedAccountBackend = accountBackend;
 
   FirebaseAuth get _auth => _injectedAuth ?? FirebaseAuth.instance;
   FirebaseFirestore get _firestore =>
       _injectedFirestore ?? FirebaseFirestore.instance;
+  TrustedBackend get _accountBackend =>
+      _injectedAccountBackend ??
+      TrustedBackend(auth: _auth, target: BackendServiceTarget.cloudflare);
 
   void _assertFirebaseReady() {
     if (Firebase.apps.isEmpty) {
@@ -137,6 +146,17 @@ class UserProfileService {
       accessToken: googleAuth.accessToken,
       idToken: googleAuth.idToken,
     );
+  }
+
+  // Uses firebase_auth's own native Apple provider flow (signInWithProvider/
+  // linkWithProvider) rather than manually building a credential — it
+  // handles the ASAuthorizationController + nonce lifecycle itself, which
+  // avoids a known "Invalid OAuth response from apple.com" failure mode
+  // that manually-built OAuthProvider credentials can hit.
+  AppleAuthProvider _appleAuthProvider() {
+    return AppleAuthProvider()
+      ..addScope('email')
+      ..addScope('name');
   }
 
   /// Sign in anonymously (or reuse existing session).
@@ -852,6 +872,80 @@ class UserProfileService {
     }
   }
 
+  /// Link current anonymous account to Apple (iOS only).
+  /// If the Apple account is already linked to another Firebase user,
+  /// we sign in directly with that credential instead of throwing an error.
+  Future<void> linkWithApple() async {
+    _assertFirebaseReady();
+    final user = await _requireAnonymousUser();
+
+    debugPrint(
+      'linkWithApple: uid=${user.uid}, isAnonymous=${user.isAnonymous}, providers=${user.providerData.map((p) => p.providerId).toList()}',
+    );
+
+    try {
+      await user.linkWithProvider(_appleAuthProvider());
+      await ensureAccountDocument();
+    } on FirebaseAuthException catch (e) {
+      debugPrint('linkWithApple auth error: ${e.code} - ${e.message}');
+      // The Apple account is already linked to another Firebase user.
+      // Sign in directly into that existing user account instead.
+      if (e.code == 'credential-already-in-use' && e.credential != null) {
+        try {
+          await signOut();
+          final cred = await _auth.signInWithCredential(e.credential!);
+          final uid = cred.user?.uid;
+          if (uid != null) {
+            await ensureAccountDocument();
+            await _restoreFromFirestore(uid);
+          }
+          return; // success — signed in with the existing Apple account
+        } catch (innerE) {
+          debugPrint('linkWithApple fallback sign-in failed: $innerE');
+        }
+      }
+      rethrow;
+    } catch (e) {
+      debugPrint('linkWithApple generic error: $e');
+      throw FirebaseAuthException(
+        code: 'internal-error',
+        message: 'Apple link failed: $e',
+      );
+    }
+
+    try {
+      await _firestore.collection('users').doc(user.uid).set({
+        'email': user.email,
+        'linkedAt': FieldValue.serverTimestamp(),
+        'provider': 'apple',
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// Sign in with Apple on a new device (iOS only).
+  Future<void> signInWithApple() async {
+    _assertFirebaseReady();
+
+    try {
+      await signOut();
+      final cred = await _auth.signInWithProvider(_appleAuthProvider());
+      final uid = cred.user?.uid;
+      if (uid != null) {
+        await ensureAccountDocument();
+        await _restoreFromFirestore(uid);
+      }
+    } on FirebaseAuthException catch (e) {
+      debugPrint('signInWithApple auth error: ${e.code} - ${e.message}');
+      rethrow;
+    } catch (e) {
+      debugPrint('signInWithApple generic error: $e');
+      throw FirebaseAuthException(
+        code: 'internal-error',
+        message: 'Apple sign-in failed: $e',
+      );
+    }
+  }
+
   /// Pull profile data from Firestore into local SharedPreferences.
   /// Also signs into RevenueCat so purchases are linked to this user.
   Future<void> _restoreFromFirestore(String uid) async {
@@ -902,7 +996,13 @@ class UserProfileService {
           await prefs.setString('onboarding_driving_frequency', frequency);
         }
       }
-      await prefs.setBool(_keySetupDone, true);
+      // Only a profile with an actual display name counts as "set up" —
+      // ensureAccountDocument() creates this doc on first sign-in too, so
+      // a brand-new account would otherwise be marked done with no data.
+      final displayName = data['displayName'];
+      if (displayName is String && displayName.trim().isNotEmpty) {
+        await prefs.setBool(_keySetupDone, true);
+      }
     } catch (_) {}
 
     // Link this user's UID to RevenueCat so previous purchases restore
@@ -1003,10 +1103,17 @@ class UserProfileService {
     }
   }
 
-  /// Sign out and clear all local data.
-  Future<void> signOut() async {
-    await beforeAccountChange?.call();
+  Future<void> _clearLocalProfile() async {
     final prefs = await SharedPreferences.getInstance();
+    final vehiclePhotoPath = prefs.getString(_keyVehiclePhotoPath);
+    if (vehiclePhotoPath != null && vehiclePhotoPath.isNotEmpty) {
+      try {
+        final photo = File(vehiclePhotoPath);
+        if (await photo.exists()) await photo.delete();
+      } catch (e) {
+        debugPrint('Could not remove local vehicle photo: $e');
+      }
+    }
     await prefs.remove(_keyDisplayName);
     await prefs.remove(_keyCity);
     await prefs.remove(_keyState);
@@ -1034,8 +1141,9 @@ class UserProfileService {
             .toList()) {
       await prefs.remove(key);
     }
+  }
 
-    // Log out of RevenueCat before signing out of Firebase
+  Future<void> _logOutRevenueCat() async {
     try {
       if (await Purchases.isConfigured) {
         await Purchases.logOut();
@@ -1043,6 +1151,35 @@ class UserProfileService {
     } catch (e) {
       debugPrint('RevenueCat logOut failed: $e');
     }
+  }
+
+  /// Permanently removes the signed-in account and its server-owned data.
+  Future<void> deleteAccount() async {
+    _assertFirebaseReady();
+    final user = _auth.currentUser;
+    if (user == null) {
+      _throwAuthError('not-authenticated', 'No authenticated user found.');
+    }
+
+    await beforeAccountChange?.call();
+    await _accountBackend.call('deleteAccount', const {
+      'confirmation': 'DELETE_MY_ACCOUNT',
+    });
+    await _logOutRevenueCat();
+    await _clearLocalProfile();
+
+    // The backend removes the Firebase Auth user. Clear the cached client
+    // session so the app cannot continue with a stale ID token.
+    await _auth.signOut();
+  }
+
+  /// Sign out and clear all local data.
+  Future<void> signOut() async {
+    await beforeAccountChange?.call();
+    await _clearLocalProfile();
+
+    // Log out of RevenueCat before signing out of Firebase
+    await _logOutRevenueCat();
 
     await _auth.signOut();
   }

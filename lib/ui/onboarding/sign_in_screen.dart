@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/leaderboard/score_submission_helper.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
+import 'package:trip_pulse_ai/ui/onboarding/onboarding_screen.dart';
 
 /// Minimal, clean Gray & White Sign In Screen.
 /// Free of visual clutter, extra badges, and bloated text.
@@ -41,7 +43,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   }
 
   Future<void> _handleSignIn({
-    required bool isGoogle,
+    bool isGoogle = false,
+    bool isApple = false,
     String? email,
     String? password,
   }) async {
@@ -56,6 +59,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
       if (isGoogle) {
         await profileService.signInWithGoogle();
+      } else if (isApple) {
+        await profileService.signInWithApple();
       } else {
         await profileService.signInWithEmail(email!, password!);
       }
@@ -67,6 +72,22 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           code: 'auth-failed',
           message: 'Unable to sign in. Please try again.',
         );
+      }
+
+      // Google/Apple sign in silently creates a brand-new account for an
+      // identity that's never been used here before — don't drop that
+      // straight into an empty dashboard. Send them to onboarding to
+      // actually build a profile; it already detects an already-linked
+      // account and shows it as connected instead of asking again.
+      final hasProfile = await profileService.isSetupDone();
+      if (!hasProfile) {
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const OnboardingScreen()),
+            (route) => false,
+          );
+        }
+        return;
       }
 
       // Restore saved trips from cloud into local SQLite
@@ -82,8 +103,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         await ref.read(premiumServiceProvider.notifier).restoreFromFirestore();
       } catch (_) {}
 
-      // Mark setup done & sync stats to leaderboard
-      await profileService.markSetupDone();
       try {
         await resubmitScoreToLeaderboard(ref);
       } catch (_) {}
@@ -290,6 +309,47 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             ),
                           ),
                         ),
+
+                        if (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.iOS) ...[
+                          const SizedBox(height: 12),
+                          // Apple Sign-In (iOS only)
+                          GestureDetector(
+                            onTap: _isLoading
+                                ? null
+                                : () => _handleSignIn(isApple: true),
+                            child: Container(
+                              width: double.infinity,
+                              height: 50,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF161616),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFF282828),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.apple,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text(
+                                    'Continue with Apple',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
 
                         const SizedBox(height: 20),
 

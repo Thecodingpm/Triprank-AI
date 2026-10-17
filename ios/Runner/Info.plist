@@ -4,6 +4,8 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -52,11 +54,8 @@
 	<true/>
 	<key>MBXAccessToken</key>
 	<string>pk.eyJ1IjoiMTB4ZW9uIiwiYSI6ImNtdXIxczE5MzBoaTEyeHNibGoxbWxhbXQifQ.7C8dFMMhv5MACptySiK3Xg</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>TripRank uses the camera when you choose to add a photo of your vehicle.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>TripRank uses background location to continue tracking your trip while the app is minimized.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
@@ -65,8 +64,6 @@
 	<string>TripRank needs your location to track driving routes and calculate trip statistics.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>TripRank uses motion data to detect trips and driving activity.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>TripRank uses the camera when you choose to add a photo of your vehicle.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>TripRank lets you choose an optional vehicle photo from your library.</string>
 	<key>UIApplicationSceneManifest</key>
@@ -75,17 +72,6 @@
 		<true/>
 		<key>UISceneConfigurations</key>
 		<dict>
-			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
-			<array>
-				<dict>
-					<key>UISceneClassName</key>
-					<string>CPTemplateApplicationScene</string>
-					<key>UISceneConfigurationName</key>
-					<string>CarPlay</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate</string>
-				</dict>
-			</array>
 			<key>UIWindowSceneSessionRoleApplication</key>
 			<array>
 				<dict>
