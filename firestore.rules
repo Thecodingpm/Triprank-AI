@@ -143,11 +143,17 @@ service cloud.firestore {
     }
     function ownPublicProfile(profile) {
       let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      // Accessing a missing map key directly throws during rule evaluation
+      // (reported to the client as a bare permission-denied), and avatarId/
+      // displayName aren't guaranteed to exist on every users/{uid} doc
+      // (e.g. legacy accounts, or a client-side write that silently failed).
+      // get(key, default) mirrors the same fallbacks the client itself uses
+      // when building this profile map (see FriendService._myProfile).
       return profile is map
         && profile.keys().hasOnly(['uid', 'displayName', 'avatarId'])
         && profile.uid == request.auth.uid
-        && profile.displayName == user.displayName
-        && profile.avatarId == user.avatarId;
+        && profile.displayName == user.get('displayName', 'Driver')
+        && profile.avatarId == user.get('avatarId', 'img1');
     }
     function validInviteFriendship(data) {
       let invite = get(/databases/$(database)/documents/friend_invites/$(data.inviteId)).data;

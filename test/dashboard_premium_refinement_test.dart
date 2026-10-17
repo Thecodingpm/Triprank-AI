@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
@@ -8,6 +9,12 @@ import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(
+    () => SharedPreferences.setMockInitialValues({
+      'has_seen_first_launch_paywall': true,
+    }),
+  );
 
   group('TRIPRANK V2 — DASHBOARD PREMIUM REFINEMENT TESTS', () {
     // ─────────────────────────────────────────────────────────────────────────
@@ -45,13 +52,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final startTripFinder = find.text('START TRIP');
+      final startTripFinder = find.text('Start trip');
       expect(startTripFinder, findsOneWidget);
 
       // Verify it is not a solid yellow block ElevatedButton
       expect(find.byType(ElevatedButton), findsNothing);
       // Verify play icon is rendered
-      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -69,7 +76,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final startTripFinder = find.text('START TRIP');
+      final startTripFinder = find.text('Start trip');
       await tester.ensureVisible(startTripFinder);
       await tester.tap(startTripFinder);
       await tester.pump();
@@ -110,7 +117,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // In initial empty state, history card displays TRIP HISTORY
-      expect(find.text('TRIP HISTORY'), findsOneWidget);
+      expect(find.text('Latest Drive'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -128,8 +135,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('SCORE'), findsOneWidget);
-      expect(find.text('DRIVER '), findsOneWidget);
+      expect(find.text('Driver score'), findsOneWidget);
+      expect(find.textContaining('/100'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -148,8 +155,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // With 0 trips, empty state prompt renders
-      expect(find.text('START YOUR FIRST TRIP'), findsOneWidget);
-      expect(find.text('Your stats will appear here'), findsOneWidget);
+      expect(
+        find.text('Your score appears after your first trip.'),
+        findsOneWidget,
+      );
+      expect(find.text('Trips'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -192,7 +202,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
 
           expect(tester.takeException(), isNull);
-          expect(find.text('START TRIP'), findsOneWidget);
+          expect(find.text('Start trip'), findsOneWidget);
         },
       );
     }
@@ -242,14 +252,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final startTripFinder = find.text('START TRIP');
+      final startTripFinder = find.text('Start trip');
       expect(startTripFinder, findsOneWidget);
 
       await tester.ensureVisible(startTripFinder);
       await tester.pump();
 
       // Find bottom nav position
-      final bottomNavFinder = find.text('DASH');
+      final bottomNavFinder = find.text('Dash');
       expect(bottomNavFinder, findsOneWidget);
 
       final startTripBottomY = tester.getBottomRight(startTripFinder).dy;
@@ -322,22 +332,22 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('DASH'), findsOneWidget);
-      expect(find.text('DATA'), findsOneWidget);
-      expect(find.text('RANK'), findsOneWidget);
-      expect(find.text('TAXES'), findsOneWidget);
+      expect(find.text('Dash'), findsOneWidget);
+      expect(find.text('Friends'), findsOneWidget);
+      expect(find.text('Rank'), findsOneWidget);
+      expect(find.text('Stats'), findsOneWidget);
 
       // Tap DATA tab
-      await tester.tap(find.text('DATA'));
+      await tester.tap(find.text('Friends'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('DATA SCREEN'), findsOneWidget);
 
       // Tap back to DASH tab
-      await tester.tap(find.text('DASH'));
+      await tester.tap(find.text('Dash'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('START TRIP'), findsOneWidget);
+      expect(find.text('Start trip'), findsOneWidget);
     });
   });
 }

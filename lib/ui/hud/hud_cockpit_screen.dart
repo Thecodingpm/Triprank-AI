@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1971,7 +1972,7 @@ class _HudGateState extends ConsumerState<_HudGate>
 
             // ── Fine print ──
             Text(
-              'Cancel anytime in Google Play  ·  Restore purchases',
+              'Cancel anytime in ${defaultTargetPlatform == TargetPlatform.iOS ? 'the App Store' : 'Google Play'}  ·  Restore purchases',
               style: TextStyle(
                 fontSize: 10,
                 color: Colors.white.withValues(alpha: 0.2),

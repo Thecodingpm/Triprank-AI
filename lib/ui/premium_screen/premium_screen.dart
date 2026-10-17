@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:go_router/go_router.dart';
@@ -31,6 +32,17 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnim;
   String _selectedPlan = 'yearly';
+
+  PaywallHero get _paywallHero {
+    switch (widget.feature) {
+      case 'leaderboardAccess':
+        return PaywallHero.rank;
+      case 'advancedAnalytics':
+        return PaywallHero.stats;
+      default:
+        return PaywallHero.dashboard;
+    }
+  }
 
   // Feature list shown on the paywall
   static const _features = [
@@ -162,7 +174,11 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
       return SubscriptionSetupView(onClose: handleClose);
     }
     if (!rc.isPremium) {
-      return EnroadPaywallView(allowDismiss: true, onClose: handleClose);
+      return EnroadPaywallView(
+        allowDismiss: true,
+        hero: _paywallHero,
+        onClose: handleClose,
+      );
     }
 
     return Scaffold(
@@ -430,7 +446,9 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
       children: [
         // Sub-label
         Text(
-          isHelmet ? 'TRIPRANK PRO · ADVANCED TELEMETRY' : 'TRIPRANK PRO · ALL ACCESS',
+          isHelmet
+              ? 'TRIPRANK PRO · ADVANCED TELEMETRY'
+              : 'TRIPRANK PRO · ALL ACCESS',
           style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.w900,
@@ -637,7 +655,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
         ),
         const SizedBox(height: 8),
         Text(
-          'Cancel anytime in Google Play  ·  Restore purchases',
+          'Cancel anytime in ${defaultTargetPlatform == TargetPlatform.iOS ? 'the App Store' : 'Google Play'}  ·  Restore purchases',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 9.5,
@@ -927,7 +945,11 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.open_in_new_rounded, color: Colors.white60, size: 14),
+            const Icon(
+              Icons.open_in_new_rounded,
+              color: Colors.white60,
+              size: 14,
+            ),
             const SizedBox(width: 8),
             Text(
               'MANAGE SUBSCRIPTION ON $storeName',

@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const bool _internalLocationTools = bool.fromEnvironment(
   'TRIPRANK_INTERNAL_TOOLS',
-  defaultValue: true,
+  defaultValue: false,
 );
 
 bool developerLocationToolsAvailable({

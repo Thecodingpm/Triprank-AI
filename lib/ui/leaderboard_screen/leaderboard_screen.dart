@@ -25,7 +25,11 @@ class LeaderboardScreen extends ConsumerWidget {
     final isPro = premium.hasFeature(PremiumFeature.leaderboardAccess);
 
     if (!isPro) {
-      return EnroadPaywallView(allowDismiss: false, onClose: () {});
+      return EnroadPaywallView(
+        allowDismiss: false,
+        hero: PaywallHero.rank,
+        onClose: () {},
+      );
     }
 
     return Scaffold(

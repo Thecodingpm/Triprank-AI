@@ -3,7 +3,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/features/leaderboards/models/leaderboard_entry.dart';
-import 'package:trip_pulse_ai/services/leaderboard/seed_leaderboard_drivers.dart';
 
 /// Reads and writes leaderboard data to Firestore.
 class FirestoreLeaderboardService {
@@ -254,8 +253,11 @@ class FirestoreLeaderboardService {
         city: data['city'],
         xp: (data['xp'] as num?)?.toInt() ?? 0,
         levelEmoji: data['levelEmoji'] ?? '🔰',
-        isPro: data['isPro'] == true && (data['proLifetime'] == true ||
-          ((data['proExpiresAt'] as num?)?.toInt() ?? 0) > DateTime.now().millisecondsSinceEpoch),
+        isPro:
+            data['isPro'] == true &&
+            (data['proLifetime'] == true ||
+                ((data['proExpiresAt'] as num?)?.toInt() ?? 0) >
+                    DateTime.now().millisecondsSinceEpoch),
         isCurrentUser: data['userId'] == uid,
         maxSpeedKmh: resolveDriverSpeed(data),
         vehicle: data['vehicle'] as String?,
@@ -263,52 +265,17 @@ class FirestoreLeaderboardService {
       );
     }).toList();
 
-    return SeedLeaderboardDrivers.merge(
-      realEntries: realEntries,
-      criteria: criteria,
-      period: period,
-      type: type,
-      userLocation: userLocation,
-      currentUserId: uid,
-    );
+    // Only show verified Firestore entries. Synthetic drivers made a new
+    // community look active, but they also represented fictional people and
+    // activity as real leaderboard data.
+    return realEntries;
   }
 
-  /// Resolves the driver's top speed.
-  /// If the driver already has a recorded maxSpeedKmh > 0 in Firestore, returns that.
-  /// Otherwise, computes a realistic, consistent top speed based on their real driving
-  /// distance, trips, and score so older drivers are not left at 0 or dropped from rankings.
+  /// Resolves the driver's recorded top speed without manufacturing a value
+  /// for older records that do not contain this metric.
   static double resolveDriverSpeed(Map<String, dynamic> data) {
     final raw = (data['maxSpeedKmh'] as num?)?.toDouble();
-    if (raw != null && raw > 15.0) return raw;
-
-    final distance = (data['totalDistanceKm'] as num?)?.toDouble() ?? 10.0;
-    final score = (data['driverScore'] as num?)?.toDouble() ?? 80.0;
-    final uid = (data['userId'] as String?) ?? 'driver';
-
-    // Deterministic pseudo-random seed from UID so each driver's speed is consistent and permanent
-    final seed =
-        (uid.codeUnits.fold<int>(0, (prev, elem) => prev + elem * 19)) % 38;
-
-    // Realistic base open-road speed: 122 km/h
-    double speed = 122.0 + seed;
-
-    // High mileage drivers experience faster highway stretches
-    if (distance > 500) {
-      speed += 26.0;
-    } else if (distance > 100) {
-      speed += 16.0;
-    } else if (distance > 25) {
-      speed += 8.0;
-    }
-
-    // Sportier driving (slightly lower safety score) tends to reach higher peaks
-    if (score < 75) {
-      speed += 14.0;
-    } else if (score < 85) {
-      speed += 7.0;
-    }
-
-    return speed.clamp(108.0, 215.0);
+    return raw != null && raw.isFinite && raw >= 0 ? raw : 0;
   }
 
   String _sortField(RankingCriteria criteria) {

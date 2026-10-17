@@ -188,7 +188,10 @@ class _PeriodSelector extends StatelessWidget {
             child: GestureDetector(
               onTap: () {
                 if (locked) {
-                  context.push(AppRoutes.premium);
+                  context.push(
+                    AppRoutes.premium,
+                    extra: {'feature': PremiumFeature.advancedAnalytics.name},
+                  );
                 } else {
                   HapticFeedback.selectionClick();
                   onChanged(p);
@@ -564,10 +567,8 @@ class _ScoreTrendChartState extends State<_ScoreTrendChart> {
                       }).toList();
                     },
                     touchCallback: (event, response) {
-                      final index = response
-                          ?.lineBarSpots
-                          ?.firstOrNull
-                          ?.spotIndex;
+                      final index =
+                          response?.lineBarSpots?.firstOrNull?.spotIndex;
                       if (index != null && index != _lastTouchedIndex) {
                         _lastTouchedIndex = index;
                         HapticFeedback.selectionClick();

@@ -3,8 +3,10 @@ abstract final class AppConstants {
   static const String appVersion = '1.1.5';
 
   // Feature Flags
-  /// Production releases: strictly false (configured before release).
-  /// Development/testing builds: true by default for ongoing Drive Together physical testing.
+  /// Drive Together ships enabled by default (including production releases)
+  /// — the feature is built and tested. Pass
+  /// --dart-define=TRIPRANK_ENABLE_DRIVE_TOGETHER=false to build a variant
+  /// with it hidden, if ever needed.
   static const bool enableDriveTogetherEnv = bool.fromEnvironment(
     'TRIPRANK_ENABLE_DRIVE_TOGETHER',
     defaultValue: true,
@@ -60,20 +62,24 @@ abstract final class AppConstants {
     10000,
   ];
 
-  // Premium — Product IDs (must match Google Play & App Store exactly)
-  static const String monthlySubscriptionId = 'trippulse_premium_monthly';
-  static const String yearlySubscriptionId = 'trippulse_premium_yearly';
-  static const String lifetimeProductId = 'trippulse_pro_lifetime';
+  // Premium product IDs. RevenueCat maps these storefront-specific products
+  // into the shared $rc_monthly and $rc_annual packages.
+  static const String androidMonthlySubscriptionId =
+      'trippulse_premium_monthly';
+  static const String androidYearlySubscriptionId = 'trippulse_premium_yearly';
+  static const String androidLifetimeProductId = 'trippulse_pro_lifetime';
+  static const String iosMonthlySubscriptionId =
+      'com.trippulse.tripPulseAi.pro.monthly';
+  static const String iosYearlySubscriptionId =
+      'com.trippulse.tripPulseAi.pro.annual';
 
   // RevenueCat
   /// Get your keys from https://app.revenuecat.com → Project → API Keys
   static const String revenueCatAndroidApiKey =
       'goog_wuyvwymEOhOTFONyunBgBVKZacq';
 
-  // TODO(release): Replace with your real iOS API key from the RevenueCat dashboard.
-  // Go to https://app.revenuecat.com → Your Project → API Keys → Apple Store Connect
-  // Leave empty ('') for Android-only builds; the app guards against the placeholder at init.
-  static const String revenueCatIosApiKey = '';
+  /// Public App Store SDK key for the TripRankAI RevenueCat app.
+  static const String revenueCatIosApiKey = 'appl_rPUtWGiGkVcDykzoLYJvqsiYphD';
 
   /// The entitlement identifier configured in RevenueCat dashboard
   static const String revenueCatEntitlement = 'pro';

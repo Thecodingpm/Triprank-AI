@@ -84,46 +84,51 @@ final friendProfileBaseSummaryProvider =
   String? grade;
   FriendProfile? fallbackProfile;
 
-  try {
-    final leaderDoc =
-        await firestore.collection('leaderboard').doc(friendUid).get();
-    if (leaderDoc.exists) {
-      final data = leaderDoc.data() ?? {};
-      final scoreNum = data['driverScore'] as num?;
-      if (scoreNum != null && scoreNum > 0 && !scoreNum.isNaN) {
-        driverIndex = scoreNum.toDouble();
-      }
-      totalTrips = (data['totalTrips'] as num?)?.toInt() ?? 0;
-      totalDistanceKm = (data['totalDistanceKm'] as num?)?.toDouble() ?? 0.0;
-      vehicle = data['vehicle'] as String?;
-      vehicleEmoji = data['vehicleEmoji'] as String?;
-      grade = data['grade'] as String?;
-
-      fallbackProfile = FriendProfile(
-        uid: friendUid,
-        displayName: data['displayName'] as String? ?? 'Driver',
-        avatarId: data['avatarId'] as String? ?? 'img1',
-      );
-    }
-  } catch (_) {}
-
-  final sharedSessions = <DriveTogetherSession>[];
-  if (currentUid != null) {
-    try {
-      final snap = await firestore
+  // Fire both reads concurrently — they're independent — instead of paying
+  // for two sequential round trips. Let failures propagate instead of
+  // swallowing them: a permission-denied or network error used to leave the
+  // UI silently showing all-zero stats with no indication anything failed;
+  // the screen already has a proper error state (friend_profile_screen.dart)
+  // that was never reachable because of that swallow.
+  final leaderFuture = firestore.collection('leaderboard').doc(friendUid).get();
+  final sessionsFuture = currentUid == null
+      ? null
+      : firestore
           .collection('driveTogetherSessions')
           .where('participantIds', arrayContains: currentUid)
           .where('status', isEqualTo: 'completed')
           .limit(20)
           .get();
 
-      for (final doc in snap.docs) {
-        final session = DriveTogetherSession.fromMap(doc.data(), doc.id);
-        if (session.participantIds.contains(friendUid)) {
-          sharedSessions.add(session);
-        }
+  final leaderDoc = await leaderFuture;
+  if (leaderDoc.exists) {
+    final data = leaderDoc.data() ?? {};
+    final scoreNum = data['driverScore'] as num?;
+    if (scoreNum != null && scoreNum > 0 && !scoreNum.isNaN) {
+      driverIndex = scoreNum.toDouble();
+    }
+    totalTrips = (data['totalTrips'] as num?)?.toInt() ?? 0;
+    totalDistanceKm = (data['totalDistanceKm'] as num?)?.toDouble() ?? 0.0;
+    vehicle = data['vehicle'] as String?;
+    vehicleEmoji = data['vehicleEmoji'] as String?;
+    grade = data['grade'] as String?;
+
+    fallbackProfile = FriendProfile(
+      uid: friendUid,
+      displayName: data['displayName'] as String? ?? 'Driver',
+      avatarId: data['avatarId'] as String? ?? 'img1',
+    );
+  }
+
+  final sharedSessions = <DriveTogetherSession>[];
+  if (sessionsFuture != null) {
+    final snap = await sessionsFuture;
+    for (final doc in snap.docs) {
+      final session = DriveTogetherSession.fromMap(doc.data(), doc.id);
+      if (session.participantIds.contains(friendUid)) {
+        sharedSessions.add(session);
       }
-    } catch (_) {}
+    }
   }
 
   return FriendProfileBaseSummary(
