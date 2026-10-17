@@ -492,6 +492,7 @@ class _InviteCardState extends ConsumerState<_InviteCard> {
               Expanded(
                 child: TextButton(
                   onPressed: busy ? null : _handleDecline,
+                  style: TextButton.styleFrom(foregroundColor: Colors.white54),
                   child: _isDeclining
                       ? const SizedBox(
                           width: 16,
@@ -574,6 +575,7 @@ class _CurrentSessionCard extends ConsumerWidget {
           ),
           TextButton(
             onPressed: () => _showLobby(context, ref, membership, friends),
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
             child: const Text('Open'),
           ),
         ],
@@ -858,6 +860,10 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                               DriveTogetherParticipantState.ready,
                         ),
                       ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                ),
                 child: _actionLabel(
                   'ready',
                   currentParticipant.state ==
@@ -910,6 +916,7 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                         closeOnSuccess: true,
                       );
                     },
+              style: TextButton.styleFrom(foregroundColor: Colors.white54),
               child: _actionLabel(
                 session.status == DriveTogetherStatus.lobby && isHost
                     ? 'cancel'
@@ -917,6 +924,7 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                 session.status == DriveTogetherStatus.lobby && isHost
                     ? 'Cancel session'
                     : 'Leave Drive Together',
+                color: Colors.white54,
               ),
             ),
           ],
