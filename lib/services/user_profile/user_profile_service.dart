@@ -270,11 +270,16 @@ class UserProfileService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyDisplayName, value);
     // A leaderboard mirror failure must not undo a confirmed name claim.
+    // set+merge instead of a conditional update so this also creates the
+    // mirror for a brand-new account that hasn't completed a trip yet —
+    // otherwise friends never see this name until the doc exists some
+    // other way.
     try {
-      final board = _firestore.collection('leaderboard').doc(uid);
-      if ((await board.get()).exists) {
-        await board.update({'displayName': value});
-      }
+      await _firestore.collection('leaderboard').doc(uid).set({
+        'userId': uid,
+        'displayName': value,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     } catch (_) {}
   }
 
@@ -372,6 +377,18 @@ class UserProfileService {
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       } catch (_) {}
+      // users/{uid} is owner-read-only, so friends can't see this change
+      // there. leaderboard/{uid} is the publicly-readable profile mirror
+      // friends actually read avatars from — keep it in sync (set+merge
+      // both creates it if a brand-new account has never had a trip yet,
+      // and updates it otherwise; a failure here must not block the save).
+      try {
+        await _firestore.collection('leaderboard').doc(uid).set({
+          'userId': uid,
+          'avatarId': avatarId,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (_) {}
     }
   }
 
@@ -414,6 +431,18 @@ class UserProfileService {
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       } catch (_) {}
+      // Same leaderboard mirror sync as saveAvatarId — this is the actual
+      // save path the Map Identity sheet calls, so friends need this one
+      // kept fresh too, not just the rarely-used saveAvatarId.
+      if (avatarId != null && avatarId.isNotEmpty) {
+        try {
+          await _firestore.collection('leaderboard').doc(uid).set({
+            'userId': uid,
+            'avatarId': avatarId,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        } catch (_) {}
+      }
     }
   }
 
