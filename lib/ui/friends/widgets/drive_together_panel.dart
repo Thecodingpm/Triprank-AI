@@ -39,6 +39,7 @@ class DriveTogetherPanel extends ConsumerWidget {
           _InviteCard(
             invite: invite,
             hostName: _participantName(invite.session.hostUserId, '', friends),
+            friends: friends,
           ),
           const SizedBox(height: 10),
         ],
@@ -120,7 +121,7 @@ Future<void> showDriveTogetherSheet(
 ) => _showFriendPicker(context, ref, friends);
 
 Future<void> _showFriendPicker(
-  BuildContext context,
+  BuildContext rootContext,
   WidgetRef ref,
   List<FriendProfile> friends,
 ) async {
@@ -128,7 +129,7 @@ Future<void> _showFriendPicker(
   DriveTogetherDestination? destination;
   var saving = false;
   await showModalBottomSheet<void>(
-    context: context,
+    context: rootContext,
     backgroundColor: const Color(0xFF111318),
     isScrollControlled: true,
     showDragHandle: true,
@@ -309,13 +310,26 @@ Future<void> _showFriendPicker(
                     : () async {
                         setState(() => saving = true);
                         try {
-                          await ref
+                          final session = await ref
                               .read(driveTogetherRepositoryProvider)
                               .createSession(
                                 selected,
                                 destination: destination,
                               );
                           if (sheetContext.mounted) Navigator.pop(sheetContext);
+                          // Go straight into the lobby instead of leaving
+                          // the user back on the Friends list wondering
+                          // what happened — they shouldn't have to notice
+                          // and tap a separate "Open" button to see the
+                          // session they just created.
+                          if (rootContext.mounted) {
+                            await _showLobby(
+                              rootContext,
+                              ref,
+                              session.id,
+                              friends,
+                            );
+                          }
                         } catch (error) {
                           if (sheetContext.mounted) {
                             setState(() => saving = false);
@@ -358,7 +372,12 @@ Future<void> _showFriendPicker(
 class _InviteCard extends ConsumerStatefulWidget {
   final DriveTogetherMembership invite;
   final String hostName;
-  const _InviteCard({required this.invite, required this.hostName});
+  final List<FriendProfile> friends;
+  const _InviteCard({
+    required this.invite,
+    required this.hostName,
+    required this.friends,
+  });
 
   @override
   ConsumerState<_InviteCard> createState() => _InviteCardState();
@@ -425,6 +444,14 @@ class _InviteCardState extends ConsumerState<_InviteCard> {
         await ref
             .read(driveTogetherRepositoryProvider)
             .acceptInvite(widget.invite.session.id);
+        if (mounted) {
+          await _showLobby(
+            context,
+            ref,
+            widget.invite.session.id,
+            widget.friends,
+          );
+        }
       } catch (error) {
         if (mounted) _showError(context, error);
       } finally {
@@ -438,6 +465,12 @@ class _InviteCardState extends ConsumerState<_InviteCard> {
       await ref
           .read(driveTogetherRepositoryProvider)
           .acceptInvite(widget.invite.session.id);
+      // Drop straight into the lobby — same reasoning as the host's "Start
+      // Lobby" flow: don't make the user hunt for a separate "Open" tap
+      // right after the action that was supposed to bring them here.
+      if (mounted) {
+        await _showLobby(context, ref, widget.invite.session.id, widget.friends);
+      }
     } catch (error) {
       if (mounted) _showError(context, error);
     } finally {
@@ -574,9 +607,10 @@ class _CurrentSessionCard extends ConsumerWidget {
             ),
           ),
           TextButton(
-            onPressed: () => _showLobby(context, ref, membership, friends),
+            onPressed: () =>
+                _showLobby(context, ref, membership.session.id, friends),
             style: TextButton.styleFrom(foregroundColor: Colors.white),
-            child: const Text('Open'),
+            child: const Text('Open lobby'),
           ),
         ],
       ),
@@ -587,7 +621,7 @@ class _CurrentSessionCard extends ConsumerWidget {
 Future<void> _showLobby(
   BuildContext context,
   WidgetRef ref,
-  DriveTogetherMembership membership,
+  String sessionId,
   List<FriendProfile> friends,
 ) async {
   await showModalBottomSheet<void>(
@@ -595,8 +629,7 @@ Future<void> _showLobby(
     backgroundColor: const Color(0xFF111318),
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) =>
-        _DriveTogetherLobby(sessionId: membership.session.id, friends: friends),
+    builder: (_) => _DriveTogetherLobby(sessionId: sessionId, friends: friends),
   );
 }
 
