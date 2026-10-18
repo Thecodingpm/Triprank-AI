@@ -602,53 +602,98 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _checklistItem(
     BuildContext context,
-    String text, {
+    String title,
+    String subtitle, {
     required bool done,
     required bool active,
+    required bool isLast,
   }) {
     final reached = done || active;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+    const green = Color(0xFF2ECC71);
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 22,
-            height: 22,
-            child: done
-                ? const Icon(
-                    Icons.check_circle_rounded,
-                    color: Color(0xFF45C777),
-                    size: 22,
-                  )
-                : active
-                ? (disableAnimations
+            width: 36,
+            child: Column(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: done ? green : Colors.transparent,
+                    border: done
+                        ? null
+                        : Border.all(
+                            color: active ? Colors.white : const Color(0xFF333333),
+                            width: 1.5,
+                          ),
+                  ),
+                  child: done
                       ? const Icon(
-                          Icons.more_horiz_rounded,
+                          Icons.check_rounded,
                           color: Colors.white,
                           size: 20,
                         )
-                      : const CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ))
-                : const Icon(
-                    Icons.circle_outlined,
-                    color: Color(0xFF333333),
-                    size: 20,
+                      : active
+                      ? (disableAnimations
+                            ? const Icon(
+                                Icons.more_horiz_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              )
+                            : const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ))
+                      : null,
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      color: done ? green : const Color(0xFF2A2A2A),
+                    ),
                   ),
+              ],
+            ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 16),
           Expanded(
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 250),
-              style: TextStyle(
-                color: reached ? Colors.white : const Color(0xFF666666),
-                fontSize: 15,
-                fontWeight: reached ? FontWeight.w600 : FontWeight.w400,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 28, top: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 250),
+                    style: TextStyle(
+                      color: reached ? Colors.white : const Color(0xFF6B6B6B),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    child: Text(title),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Color(0xFFABABAB),
+                      fontSize: 13,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
               ),
-              child: Text(text),
             ),
           ),
         ],
@@ -657,46 +702,105 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildingProfileScreen(BuildContext context) {
-    final items = <String>[
-      'Calibrating driver score for your ${_ride ?? 'vehicle'}',
-      'Setting up your ${_country.isNotEmpty ? _country : 'region'} leaderboard',
-      "Tuning insights for '${_focusTitles[_focus ?? 0]}'",
-      'Finalizing your profile',
+    final items = <(String, String)>[
+      (
+        'Calibrating driver score',
+        'Analyzing recent driving data for your ${_ride ?? 'vehicle'}.',
+      ),
+      (
+        'Setting up leaderboard',
+        'Finding your position among drivers'
+            '${_country.isNotEmpty ? ' in $_country' : ''}.',
+      ),
+      (
+        'Tuning insights',
+        'Personalizing recommendations for your driving style.',
+      ),
+      ('Finalizing profile', 'Almost there.'),
     ];
     return Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Building your profile…',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
+      body: Column(
+        children: [
+          SizedBox(
+            height: 320,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/images/onboarding_sports_car.jpg',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.3),
+                  excludeFromSemantics: true,
                 ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'This only takes a moment.',
-                style: TextStyle(color: Color(0xFFB4B4B4), fontSize: 14),
-              ),
-              const SizedBox(height: 32),
-              for (var i = 0; i < items.length; i++)
-                _checklistItem(
-                  context,
-                  items[i],
-                  done: i < _checklistDoneCount,
-                  active: i == _checklistActiveIndex && i >= _checklistDoneCount,
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xCC000000),
+                        Colors.transparent,
+                        Colors.black,
+                      ],
+                      stops: [0, 0.45, 1],
+                    ),
+                  ),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'Building your profile',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Analyzing your driving style to unlock\npersonalized insights.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xFFABABAB),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < items.length; i++)
+                          _checklistItem(
+                            context,
+                            items[i].$1,
+                            items[i].$2,
+                            done: i < _checklistDoneCount,
+                            active:
+                                i == _checklistActiveIndex &&
+                                i >= _checklistDoneCount,
+                            isLast: i == items.length - 1,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
