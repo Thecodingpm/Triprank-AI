@@ -495,20 +495,33 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// Ticks checklist items from pending -> spinning -> done, one at a time,
   /// so the "Building your profile" screen reads as real (if lightweight)
   /// work rather than a static message.
+  // Deliberately uneven — real work doesn't take the same time for every
+  // step, and matching that (instead of a uniform tick-tick-tick) is what
+  // makes this read as actually doing something, not just animating.
+  static const _checklistSpinDurations = [
+    Duration(milliseconds: 1500),
+    Duration(milliseconds: 1100),
+    Duration(milliseconds: 1900),
+    Duration(milliseconds: 1000),
+  ];
+
   Future<void> _runProfileBuildAnimation(int itemCount) async {
     // A brief pause before the first tick, so the screen reads as "about to
     // start working" rather than ticking the instant it appears.
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await Future<void>.delayed(const Duration(milliseconds: 600));
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
-      // Spin briefly, then tick, then a short pause before the next item's
-      // turn — a small, simple spinner swapped for a checkmark icon, no
-      // custom painting, so there's no risk of a mis-sized render.
+      // Spin for this item's own duration, then tick, then a short pause
+      // before the next item's turn — a small, simple spinner swapped for
+      // a checkmark icon, no custom painting, so there's no risk of a
+      // mis-sized render.
       setState(() => _checklistActiveIndex = i);
-      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await Future<void>.delayed(
+        _checklistSpinDurations[i % _checklistSpinDurations.length],
+      );
       if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
     }
   }
 
