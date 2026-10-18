@@ -110,6 +110,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _country = location['country'] ?? '';
         _countryCode = location['countryCode'];
       }
+      // No saved country yet (first time through onboarding) — guess it
+      // from the phone's region setting, the same signal iOS/Android use
+      // for currency and date formats. No permission prompt needed; the
+      // user can still change it on the country step.
+      if (_country.isEmpty) {
+        final deviceCountryCode =
+            WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+        final guess = _findCountryByCode(deviceCountryCode);
+        if (guess != null) {
+          _country = guess['name']!;
+          _countryCode = guess['code'];
+        }
+      }
       _ride ??= prefs.getString('onboarding_vehicle_type');
       _focus ??= prefs.getInt('onboarding_driving_focus');
       _frequency ??= prefs.getString('onboarding_driving_frequency');
@@ -466,7 +479,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       setState(() {
         _preparing = false;
         _busy = false;
-        _step = 7;
+        _step = 8;
       });
     } catch (_) {
       if (mounted) {
@@ -680,6 +693,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Looks up an onboarding country entry by its ISO alpha-2 code.
+  Map<String, String>? _findCountryByCode(String? code) {
+    if (code == null || code.isEmpty) return null;
+    for (final c in onboardingCountries) {
+      if (c['code'] == code) return c;
+    }
+    return null;
   }
 
   Future<void> _chooseCountry() async {
@@ -909,6 +931,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       'What do you drive?',
       'What brings you here?',
       'Your driver profile',
+      'Where are you driving?',
       'Save your account',
       'See every drive clearly.',
       'Ready to record.',
@@ -919,6 +942,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       'Choose your usual ride. You can change it later.',
       'Choose what matters most to you. You can explore every feature later.',
       'A name and avatar for your trips and rankings.',
+      'For your country leaderboard and regional rankings.',
       'Back up your drives, rankings, and vehicle stats across all devices.',
       'Your route and key stats, together in one view.',
       'Location lets TripRank record your route, speed and distance.',
@@ -932,8 +956,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           3 =>
             UserProfileService.nameValidationError(_name.text) == null &&
                 !_checkingName &&
-                _nameAvailable != false &&
-                _country.isNotEmpty,
+                _nameAvailable != false,
+          4 => _country.isNotEmpty,
           _ => true,
         };
     return PopScope(
@@ -968,7 +992,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
-                              value: _step / 7,
+                              value: _step / 8,
                               minHeight: 3,
                               color: Colors.white,
                               backgroundColor: const Color(0xFF292929),
@@ -977,7 +1001,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                         const SizedBox(width: 16),
                         Text(
-                          '0$_step / 07',
+                          '0$_step / 08',
                           style: const TextStyle(
                             color: Color(0xFFAAAAAA),
                             fontSize: 11,
@@ -1194,7 +1218,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   onChanged: _nameChanged,
                                 ),
                               ),
-                              const SizedBox(height: 12),
+                            ],
+                            if (_step == 4) ...[
                               ListTile(
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(18),
@@ -1209,9 +1234,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                       : _country,
                                   style: const TextStyle(color: Colors.white),
                                 ),
-                                subtitle: const Text(
-                                  'For your country leaderboard',
-                                  style: TextStyle(color: Color(0xFFB4B4B4)),
+                                subtitle: Text(
+                                  _country.isEmpty
+                                      ? 'For your country leaderboard'
+                                      : 'Detected automatically · tap to change',
+                                  style: const TextStyle(
+                                    color: Color(0xFFB4B4B4),
+                                  ),
                                 ),
                                 trailing: const Icon(
                                   Icons.expand_more,
@@ -1220,7 +1249,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 onTap: _busy ? null : _chooseCountry,
                               ),
                             ],
-                            if (_step == 4) ...[
+                            if (_step == 5) ...[
                               if (_linkedEmail != null) ...[
                                 Container(
                                   width: double.infinity,
@@ -1439,7 +1468,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             // Back navigation and unit changes reuse its tiles/camera.
                             Visibility(
                               key: const ValueKey('onboarding-route-preview'),
-                              visible: _step == 5,
+                              visible: _step == 6,
                               maintainState: true,
                               child: Container(
                                 padding: const EdgeInsets.all(10),
@@ -1453,7 +1482,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 child: Column(
                                   children: [
                                     SampleDrivePreview(
-                                      active: _step == 5,
+                                      active: _step == 6,
                                       height: 218,
                                     ),
                                     Padding(
@@ -1487,7 +1516,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ),
-                            if (_step == 5) ...[
+                            if (_step == 6) ...[
                               const SizedBox(height: 16),
                               _unitSelector(unit.system),
                               const SizedBox(height: 14),
@@ -1501,7 +1530,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ],
-                            if (_step == 6) ...[
+                            if (_step == 7) ...[
                               const Center(
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: 24),
@@ -1552,7 +1581,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ],
-                            if (_step == 7) ...[
+                            if (_step == 8) ...[
                               Container(
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(24),
@@ -1664,27 +1693,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       height: 56,
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: _step == 4 && _linkedEmail == null
+                          backgroundColor: _step == 5 && _linkedEmail == null
                               ? const Color(0xFF222222)
                               : Colors.white,
-                          foregroundColor: _step == 4 && _linkedEmail == null
+                          foregroundColor: _step == 5 && _linkedEmail == null
                               ? Colors.white
                               : Colors.black,
                           disabledBackgroundColor: const Color(0xFF292929),
                           disabledForegroundColor: const Color(0xFF969696),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(18),
-                            side: _step == 4 && _linkedEmail == null
+                            side: _step == 5 && _linkedEmail == null
                                 ? const BorderSide(color: Color(0xFF333333))
                                 : BorderSide.none,
                           ),
                         ),
                         onPressed: enabled
-                            ? (_step == 3
+                            ? (_step == 4
                                   ? _saveIdentity
-                                  : _step == 7
+                                  : _step == 8
                                   ? _finish
-                                  : _step == 6
+                                  : _step == 7
                                   ? _prepareSummary
                                   : _step == 1
                                   ? _addVehicleDetails
@@ -1700,13 +1729,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               )
                             : Text(
-                                _step == 7
+                                _step == 8
                                     ? 'Continue'
-                                    : _step == 6
+                                    : _step == 7
                                     ? (_locationGranted
                                           ? 'Continue'
                                           : 'Explore without location')
-                                    : _step == 4 && _linkedEmail == null
+                                    : _step == 5 && _linkedEmail == null
                                     ? 'Skip for now'
                                     : 'Continue',
                                 style: const TextStyle(
