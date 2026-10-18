@@ -153,17 +153,18 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Explore without location'));
+      // The "Building your profile" checklist (now shown leaving this step,
+      // ahead of the summary reveal) stages its own setState calls every
+      // ~550-770ms; pumpAndSettle's 100ms-step heuristic doesn't reliably
+      // carry a multi-stage staggered animation like this one all the way
+      // through, so jump past its known total duration explicitly.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4000));
       await tester.pumpAndSettle();
       expect(find.text('Alex, you’re ready.'), findsOneWidget);
       expect(find.text('Miles · mph'), findsOneWidget);
       expect(profile.done, isFalse);
       await tester.tap(find.text('Continue'));
-      // The "Building your profile" checklist stages its own setState calls
-      // every ~550-770ms; pumpAndSettle's 100ms-step heuristic doesn't
-      // reliably carry a multi-stage staggered animation like this one all
-      // the way through, so jump past its known total duration explicitly.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 4000));
       await tester.pumpAndSettle();
       // Paywall is presented right after onboarding completes
       expect(find.byType(EnroadPaywallView), findsOneWidget);

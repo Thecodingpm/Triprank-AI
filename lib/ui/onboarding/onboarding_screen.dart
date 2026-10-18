@@ -452,7 +452,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _buildingProfile = true;
+      _checklistActiveIndex = -1;
+      _checklistDoneCount = 0;
     });
+    await _runProfileBuildAnimation(4);
+    if (!mounted) return;
+    setState(() => _buildingProfile = false);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
@@ -726,13 +732,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _buildingProfile = true;
-      _checklistActiveIndex = -1;
-      _checklistDoneCount = 0;
     });
-    await _runProfileBuildAnimation(4);
-    if (!mounted) return;
-    setState(() => _buildingProfile = false);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
