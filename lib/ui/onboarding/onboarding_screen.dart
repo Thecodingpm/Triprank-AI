@@ -48,7 +48,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _name = TextEditingController();
   String? _countryCode;
   String _country = '';
-  bool _countryAutoDetected = false;
   bool _busy = false;
   bool _preparing = false;
   String _setupStatus = 'Saving your driving preferences';
@@ -122,7 +121,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         if (guess != null) {
           _country = guess['name']!;
           _countryCode = guess['code'];
-          _countryAutoDetected = true;
         }
       }
       _ride ??= prefs.getString('onboarding_vehicle_type');
@@ -715,11 +713,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         var query = '';
         return StatefulBuilder(
           builder: (context, update) {
+            final trimmedQuery = query.trim().toLowerCase();
             final items = onboardingCountries
                 .where(
-                  (c) => c['name']!.toLowerCase().contains(query.toLowerCase()),
+                  (c) => c['name']!.toLowerCase().contains(trimmedQuery),
                 )
-                .toList();
+                .toList()
+              ..sort((a, b) {
+                final aName = a['name']!.toLowerCase();
+                final bName = b['name']!.toLowerCase();
+                final aStarts = aName.startsWith(trimmedQuery);
+                final bStarts = bName.startsWith(trimmedQuery);
+                if (aStarts != bStarts) return aStarts ? -1 : 1;
+                return aName.compareTo(bName);
+              });
             return SafeArea(
               child: SizedBox(
                 height: MediaQuery.sizeOf(context).height * .78,
@@ -779,7 +786,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       setState(() {
         _country = result['name']!;
         _countryCode = result['code'];
-        _countryAutoDetected = false;
       });
     }
   }
@@ -1280,45 +1286,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                   ),
                                                 ),
                                                 const SizedBox(height: 4),
-                                                Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    if (_country.isNotEmpty &&
-                                                        _countryAutoDetected) ...[
-                                                      const Icon(
-                                                        Icons
-                                                            .auto_awesome_rounded,
-                                                        size: 13,
-                                                        color: Color(
-                                                          0xFF45C777,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                    ],
-                                                    Text(
-                                                      _country.isEmpty
-                                                          ? 'Tap to search'
-                                                          : _countryAutoDetected
-                                                          ? 'Detected automatically'
-                                                          : 'Tap to change',
-                                                      style: TextStyle(
-                                                        color:
-                                                            _country
-                                                                    .isNotEmpty &&
-                                                                _countryAutoDetected
-                                                            ? const Color(
-                                                                0xFF45C777,
-                                                              )
-                                                            : const Color(
-                                                                0xFFB4B4B4,
-                                                              ),
-                                                        fontSize: 12.5,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                    ),
-                                                  ],
+                                                Text(
+                                                  _country.isEmpty
+                                                      ? 'Tap to search'
+                                                      : 'Tap to change',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFFB4B4B4),
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
                                                 ),
                                               ],
                                             ),
