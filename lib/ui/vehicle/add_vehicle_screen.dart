@@ -101,6 +101,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
     _nicknameController = TextEditingController(text: init?.nickname ?? '');
 
     _modelController.addListener(() => setState(() {}));
+    _nicknameController.addListener(() => setState(() {}));
     _restorePhoto();
   }
 
@@ -559,6 +560,9 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                         ),
                         const SizedBox(height: 24),
 
+                        // ── Live Vehicle Preview Card ──
+                        _buildVehiclePreviewCard(),
+
                         // ── Photo Upload Box ──
                         _buildPhotoUploadCard(vehicleWord),
                         const SizedBox(height: 16),
@@ -654,6 +658,86 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildVehiclePreviewCard() {
+    final model = _modelController.text.trim();
+    final hasModel = model.isNotEmpty;
+    final nickname = _nicknameController.text.trim();
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: !hasModel
+          ? const SizedBox(width: double.infinity)
+          : AnimatedOpacity(
+              duration: const Duration(milliseconds: 220),
+              opacity: hasModel ? 1 : 0,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF151515),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFF222222),
+                        ),
+                        child: Icon(
+                          _isBike
+                              ? Icons.two_wheeler_rounded
+                              : Icons.directions_car_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$_selectedYear $_selectedMake $model',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (nickname.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                '"$nickname"',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF9A9A9A),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
     );
   }
 

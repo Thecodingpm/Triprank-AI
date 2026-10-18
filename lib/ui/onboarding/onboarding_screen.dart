@@ -957,41 +957,98 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? const Color(0xFF222222) : const Color(0xFF111111),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: selected ? Colors.white : const Color(0xFF303030),
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => _ride = title);
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
-            child: Column(
-              children: [
-                Icon(icon, color: Colors.white, size: 48),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+      child: AnimatedScale(
+        scale: selected ? 1.02 : 1.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _ride = title);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? const Color(0xFF1C1C1C)
+                    : const Color(0xFF111111),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: selected ? Colors.white : const Color(0xFF2A2A2A),
+                  width: selected ? 1.4 : 1,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          blurRadius: 24,
+                          spreadRadius: -4,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Column(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOut,
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: selected
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : const Color(0xFF1A1A1A),
+                        ),
+                        child: Icon(
+                          icon,
+                          color: selected ? Colors.white : Colors.white54,
+                          size: 36,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: selected ? Colors.white : Colors.white70,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                Icon(
-                  selected ? Icons.check_circle : Icons.circle_outlined,
-                  color: selected ? Colors.white : Colors.white38,
-                  size: 20,
-                ),
-              ],
+                  Positioned(
+                    top: -10,
+                    right: -4,
+                    child: AnimatedScale(
+                      scale: selected ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                        ),
+                        child: const Icon(
+                          Icons.check_rounded,
+                          color: Colors.black,
+                          size: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
