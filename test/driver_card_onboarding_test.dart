@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_screen.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
@@ -76,9 +77,13 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
+      final container = ProviderContainer(
+        overrides: [userProfileServiceProvider.overrideWithValue(profile)],
+      );
+      addTearDown(container.dispose);
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [userProfileServiceProvider.overrideWithValue(profile)],
+        UncontrolledProviderScope(
+          container: container,
           child: MaterialApp.router(routerConfig: router),
         ),
       );
@@ -167,9 +172,14 @@ void main() {
       expect(profile.done, isFalse);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      // Paywall is presented right after onboarding completes
+      // Paywall is presented right after onboarding completes, as a hard
+      // paywall (no dismiss button) — closing it only happens via a
+      // completed purchase. Simulate that with the app's existing
+      // kDebugMode-gated developer premium toggle instead of driving a
+      // real RevenueCat purchase flow.
       expect(find.byType(EnroadPaywallView), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+      container.read(premiumServiceProvider.notifier).setDeveloperPremium(true);
       await tester.pumpAndSettle();
       expect(profile.done, isTrue);
       expect(find.text('Dashboard destination'), findsOneWidget);

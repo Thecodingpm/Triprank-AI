@@ -820,7 +820,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   });
                 }
                 return EnroadPaywallView(
-                  allowDismiss: true,
+                  // Hard paywall: this is the first offer right after
+                  // onboarding, with the user's own trial/plan setup —
+                  // closing it only happens via a completed purchase
+                  // (handled by the listeners above), not a dismiss tap.
+                  allowDismiss: false,
                   onClose: () => Navigator.of(offerContext).pop(),
                 );
               },
