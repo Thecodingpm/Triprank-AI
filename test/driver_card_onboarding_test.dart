@@ -155,12 +155,12 @@ void main() {
       await tester.tap(find.text('Explore without location'));
       // The "Building your profile" checklist (shown leaving this step,
       // ahead of the summary reveal) pauses briefly then reveals its 4
-      // items every ~1100ms (~4.9s total); pumpAndSettle's 100ms-step
-      // heuristic doesn't reliably carry a multi-stage staggered animation
-      // like this one all the way through, so jump past its known total
-      // duration explicitly.
+      // items at uneven, item-specific intervals (~7.7s total);
+      // pumpAndSettle's 100ms-step heuristic doesn't reliably carry a
+      // multi-stage staggered animation like this one all the way through,
+      // so jump past its known total duration explicitly.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 5500));
+      await tester.pump(const Duration(milliseconds: 8500));
       await tester.pumpAndSettle();
       expect(find.text('Alex, you’re ready.'), findsOneWidget);
       expect(find.text('Miles · mph'), findsOneWidget);
