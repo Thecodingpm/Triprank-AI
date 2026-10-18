@@ -17,6 +17,7 @@ import 'package:trip_pulse_ai/services/notification_service/notification_service
 import 'package:trip_pulse_ai/ui/onboarding/sign_in_screen.dart';
 import 'package:trip_pulse_ai/ui/onboarding/sample_drive_preview.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
+import 'package:trip_pulse_ai/ui/widgets/animated_checkmark.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
 import 'package:trip_pulse_ai/ui/vehicle/add_vehicle_screen.dart';
@@ -458,7 +459,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
     await _runProfileBuildAnimation(4);
     if (!mounted) return;
-    setState(() => _buildingProfile = false);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
@@ -472,14 +472,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             drivingFrequency: _frequency!,
           );
       if (!mounted) return;
+      // Flip off the checklist screen and advance in the same frame, so
+      // the step-7 UI never has a chance to flash back up in between.
       setState(() {
         _busy = false;
+        _buildingProfile = false;
         _step = 8;
       });
     } catch (_) {
       if (mounted) {
         setState(() {
           _busy = false;
+          _buildingProfile = false;
           _error = 'Could not save your preferences. Please try again.';
         });
       }
@@ -518,55 +522,42 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             width: 36,
             child: Column(
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeOut,
+                SizedBox(
                   width: 36,
                   height: 36,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: done ? Colors.white : Colors.transparent,
-                    border: (done || active)
-                        ? null
-                        : Border.all(
-                            color: const Color(0xFF2E2E2E),
-                            width: 1.5,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Smoothly draws the ring into a checkmark on
+                      // completion instead of swapping icons instantly.
+                      AnimatedCheckmark(
+                        active: done,
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutCubic,
+                        activeColor: Colors.white,
+                        inactiveColor: const Color(0xFF2E2E2E),
+                        strokeWidth: 1.8,
+                      ),
+                      if (!disableAnimations)
+                        AnimatedOpacity(
+                          duration: const Duration(milliseconds: 250),
+                          opacity: active ? 1 : 0,
+                          child: const SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.8,
+                              color: Colors.white,
+                            ),
                           ),
-                  ),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    switchInCurve: Curves.easeOut,
-                    switchOutCurve: Curves.easeIn,
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: ScaleTransition(scale: animation, child: child),
-                    ),
-                    child: done
-                        ? const Icon(
-                            Icons.check_rounded,
-                            key: ValueKey('done'),
-                            color: Colors.black,
-                            size: 20,
-                          )
-                        : active
-                        ? (disableAnimations
-                              ? const Icon(
-                                  Icons.more_horiz_rounded,
-                                  key: ValueKey('active-static'),
-                                  color: Colors.white,
-                                  size: 18,
-                                )
-                              : const SizedBox(
-                                  key: ValueKey('active-spinner'),
-                                  width: 36,
-                                  height: 36,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.75,
-                                    color: Colors.white,
-                                  ),
-                                ))
-                        : const SizedBox.shrink(key: ValueKey('pending')),
+                        )
+                      else if (active)
+                        const Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                    ],
                   ),
                 ),
                 if (!isLast)
