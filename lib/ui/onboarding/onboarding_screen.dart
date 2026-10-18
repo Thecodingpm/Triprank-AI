@@ -491,10 +491,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// so the "Building your profile" screen reads as real (if lightweight)
   /// work rather than a static message.
   Future<void> _runProfileBuildAnimation(int itemCount) async {
+    // A brief pause before the first tick, so the screen reads as "about to
+    // start working" rather than ticking the instant it appears.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 550));
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
     }
   }
 
