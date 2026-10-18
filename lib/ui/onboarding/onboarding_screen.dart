@@ -519,34 +519,40 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 36,
+            width: 28,
             child: Column(
               children: [
                 SizedBox(
-                  width: 36,
-                  height: 36,
+                  width: 28,
+                  height: 28,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
                       // Smoothly draws the ring into a checkmark on
                       // completion instead of swapping icons instantly.
+                      // While this item is the one spinning, its own ring
+                      // is made transparent so only the spinner shows —
+                      // otherwise the two circles overlap into a muddled
+                      // shape.
                       AnimatedCheckmark(
                         active: done,
                         duration: const Duration(milliseconds: 450),
                         curve: Curves.easeOutCubic,
                         activeColor: Colors.white,
-                        inactiveColor: const Color(0xFF2E2E2E),
-                        strokeWidth: 1.8,
+                        inactiveColor: active
+                            ? Colors.transparent
+                            : const Color(0xFF2E2E2E),
+                        strokeWidth: 1.6,
                       ),
                       if (!disableAnimations)
                         AnimatedOpacity(
                           duration: const Duration(milliseconds: 250),
                           opacity: active ? 1 : 0,
                           child: const SizedBox(
-                            width: 36,
-                            height: 36,
+                            width: 28,
+                            height: 28,
                             child: CircularProgressIndicator(
-                              strokeWidth: 1.8,
+                              strokeWidth: 1.6,
                               color: Colors.white,
                             ),
                           ),
@@ -555,7 +561,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         const Icon(
                           Icons.more_horiz_rounded,
                           color: Colors.white,
-                          size: 18,
+                          size: 14,
                         ),
                     ],
                   ),
@@ -576,7 +582,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           const SizedBox(width: 16),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : 32, top: 4),
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 22, top: 2),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -585,12 +591,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     curve: Curves.easeOut,
                     style: TextStyle(
                       color: reached ? Colors.white : const Color(0xFF5E5E5E),
-                      fontSize: 16,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                     child: Text(title),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   AnimatedDefaultTextStyle(
                     duration: const Duration(milliseconds: 350),
                     curve: Curves.easeOut,
@@ -598,7 +604,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       color: reached
                           ? const Color(0xFFABABAB)
                           : const Color(0xFF454545),
-                      fontSize: 13,
+                      fontSize: 12.5,
                       height: 1.3,
                     ),
                     child: Text(subtitle),
