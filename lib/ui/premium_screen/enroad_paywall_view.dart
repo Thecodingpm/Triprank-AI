@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/purchase_plan.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
@@ -240,9 +241,31 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
         RegExp(r'^[^0-9]+').firstMatch(annualPriceStr)?.group(0) ?? '\$';
     final annualMonthlyEquivalentStr =
         '$currencySymbol${(annualPrice / 12).toStringAsFixed(2)}';
-    final billingSubtext = _selectedPlan == 'annual'
-        ? 'Billed as $annualPriceStr / year · Cancel anytime'
-        : 'Billed as $monthlyPriceStr / month · Cancel anytime';
+    // Trial terms come straight from the store product (whatever's actually
+    // configured in App Store Connect / Play Console), never guessed —
+    // periodNumberOfUnits/periodUnit reflect the real trial length.
+    final selectedPkg = _selectedPlan == 'annual' ? yearlyPkg : monthlyPkg;
+    final trial = selectedPkg?.storeProduct.introductoryPrice;
+    final hasFreeTrial = trial != null && trial.price == 0;
+    String? trialDurationPhrase;
+    if (hasFreeTrial) {
+      final n = trial.periodNumberOfUnits;
+      final unitWord = switch (trial.periodUnit) {
+        PeriodUnit.day => n == 1 ? 'day' : 'days',
+        PeriodUnit.week => n == 1 ? 'week' : 'weeks',
+        PeriodUnit.month => n == 1 ? 'month' : 'months',
+        PeriodUnit.year => n == 1 ? 'year' : 'years',
+        PeriodUnit.unknown => null,
+      };
+      if (unitWord != null) trialDurationPhrase = '$n $unitWord';
+    }
+    final billingSubtext = trialDurationPhrase != null
+        ? (_selectedPlan == 'annual'
+              ? 'Free for $trialDurationPhrase, then $annualPriceStr / year · Cancel anytime'
+              : 'Free for $trialDurationPhrase, then $monthlyPriceStr / month · Cancel anytime')
+        : (_selectedPlan == 'annual'
+              ? 'Billed as $annualPriceStr / year · Cancel anytime'
+              : 'Billed as $monthlyPriceStr / month · Cancel anytime');
 
     return PopScope(
       canPop: false,
@@ -698,9 +721,11 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                                     ),
                                   ),
                                 )
-                              : const Text(
-                                  'Start my journey',
-                                  style: TextStyle(
+                              : Text(
+                                  trialDurationPhrase != null
+                                      ? 'Start my free trial'
+                                      : 'Start my journey',
+                                  style: const TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: 0.3,
