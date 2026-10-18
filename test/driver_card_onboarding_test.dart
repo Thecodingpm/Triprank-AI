@@ -57,6 +57,10 @@ void main() {
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      // Deterministic locale so the auto-detected country step is
+      // predictable (device region -> United States).
+      tester.platformDispatcher.localeTestValue = const Locale('en', 'US');
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
       final router = GoRouter(
         initialLocation: '/onboarding',
         routes: [
@@ -115,8 +119,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(find.text('Name available'), findsOneWidget);
-      await tester.ensureVisible(find.text('Choose your country'));
-      await tester.tap(find.text('Choose your country'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      // Country step is separate from the profile step, and pre-fills from
+      // the device locale (en_US -> United States) without any interaction.
+      expect(find.text('Where are you driving?'), findsOneWidget);
+      expect(find.text('United States'), findsOneWidget);
+      await tester.ensureVisible(find.text('United States'));
+      await tester.tap(find.text('United States'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, 'Pakistan');
       await tester.pumpAndSettle();
