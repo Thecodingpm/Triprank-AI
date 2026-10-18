@@ -492,82 +492,90 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                               const SizedBox(height: 24),
 
-                              if (developerLocationToolsAvailable()) ...[
-                                _SectionHeader(title: 'DEVELOPER'),
-                                const SizedBox(height: 8),
-                                Builder(
-                                  builder: (context) {
-                                    final isDemoActive = ref.watch(
-                                      demoTripEnabledProvider,
-                                    );
-                                    return _SettingsCard(
-                                      children: [
-                                        _SettingsTile(
-                                          icon: Icons.route_outlined,
-                                          title: 'Demo trips',
-                                          subtitle: isDemoActive
-                                              ? '5 sample drives active on Dash'
-                                              : 'Show 5 sample drives on Dash',
-                                          trailing: _SettingsSwitch(
-                                            value: isDemoActive,
-                                            onChanged: (val) {
-                                              ref
-                                                      .read(
-                                                        demoTripEnabledProvider
-                                                            .notifier,
-                                                      )
-                                                      .state =
-                                                  val;
-                                            },
-                                          ),
-                                          onTap: () {
-                                            final next = !ref.read(
-                                              demoTripEnabledProvider,
-                                            );
+                              // Demo trips preview — always available (not
+                              // gated behind developer tools) so the app's
+                              // trips/stats/rank can be previewed without a
+                              // real test drive.
+                              Builder(
+                                builder: (context) {
+                                  final isDemoActive = ref.watch(
+                                    demoTripEnabledProvider,
+                                  );
+                                  return _SettingsCard(
+                                    children: [
+                                      _SettingsTile(
+                                        icon: Icons.route_outlined,
+                                        title: 'Demo trips',
+                                        subtitle: isDemoActive
+                                            ? '5 sample drives active across the app'
+                                            : 'Preview the app with 5 sample drives',
+                                        trailing: _SettingsSwitch(
+                                          value: isDemoActive,
+                                          onChanged: (val) {
                                             ref
                                                     .read(
                                                       demoTripEnabledProvider
                                                           .notifier,
                                                     )
                                                     .state =
-                                                next;
+                                                val;
                                           },
                                         ),
-                                        if (isDemoActive) ...[
-                                          const _Divider(),
-                                          _SettingsTile(
-                                            icon: Icons
-                                                .cleaning_services_outlined,
-                                            title: 'Clear demo data',
-                                            subtitle:
-                                                'Remove sample drives from Dash',
-                                            onTap: () {
-                                              ref
-                                                      .read(
-                                                        demoTripEnabledProvider
-                                                            .notifier,
-                                                      )
-                                                      .state =
-                                                  false;
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Demo data cleared',
-                                                  ),
-                                                  duration: Duration(
-                                                    seconds: 2,
-                                                  ),
-                                                  behavior:
-                                                      SnackBarBehavior.floating,
-                                                ),
-                                              );
-                                            },
-                                          ),
-                                        ],
+                                        onTap: () {
+                                          final next = !ref.read(
+                                            demoTripEnabledProvider,
+                                          );
+                                          ref
+                                                  .read(
+                                                    demoTripEnabledProvider
+                                                        .notifier,
+                                                  )
+                                                  .state =
+                                              next;
+                                        },
+                                      ),
+                                      if (isDemoActive) ...[
                                         const _Divider(),
-                                        Consumer(
+                                        _SettingsTile(
+                                          icon:
+                                              Icons.cleaning_services_outlined,
+                                          title: 'Clear demo data',
+                                          subtitle: 'Remove sample drives',
+                                          onTap: () {
+                                            ref
+                                                    .read(
+                                                      demoTripEnabledProvider
+                                                          .notifier,
+                                                    )
+                                                    .state =
+                                                false;
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Demo data cleared',
+                                                ),
+                                                duration: Duration(seconds: 2),
+                                                behavior:
+                                                    SnackBarBehavior.floating,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 24),
+
+                              if (developerLocationToolsAvailable()) ...[
+                                _SectionHeader(title: 'DEVELOPER'),
+                                const SizedBox(height: 8),
+                                _SettingsCard(
+                                  children: [
+                                    Consumer(
                                           builder: (context, ref, _) {
                                             final mock = ref.watch(
                                               developerMockLocationProvider,
@@ -671,9 +679,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                           ),
                                         ],
                                       ],
-                                    );
-                                  },
-                                ),
+                                    ),
                                 const SizedBox(height: 24),
                               ],
 

@@ -8,7 +8,6 @@ import 'package:permission_handler/permission_handler.dart' as perm;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
-import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provider.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
@@ -247,8 +246,7 @@ class _DashboardHomeView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final owner = ref.watch(tripRepositoryProvider).userId;
-    final demo = developerLocationToolsAvailable() &&
-        ref.watch(demoTripEnabledProvider);
+    final demo = ref.watch(demoTripEnabledProvider);
     final demoTrips = demo ? createDemoTrips() : null;
     final demoTrip = demoTrips?.firstOrNull;
     return Scaffold(
