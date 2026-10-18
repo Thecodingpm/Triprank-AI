@@ -20,6 +20,7 @@ import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
 import 'package:trip_pulse_ai/ui/vehicle/add_vehicle_screen.dart';
+import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_tracking_permissions.dart';
@@ -51,6 +52,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _busy = false;
   bool _buildingProfile = false;
   int _checklistDoneCount = 0;
+  int _checklistActiveIndex = -1;
+  Vehicle? _vehicle;
   bool _locationGranted = false;
   bool _automaticTripsEnabled = false;
   String? _error;
@@ -275,6 +278,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       vehicleType: vehicleType,
     );
     if (!mounted || vehicle == null) return;
+    _vehicle = vehicle;
     _next();
   }
 
@@ -453,6 +457,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _error = null;
       _buildingProfile = true;
       _checklistDoneCount = 0;
+      _checklistActiveIndex = -1;
     });
     await _runProfileBuildAnimation(4);
     if (!mounted) return;
@@ -496,36 +501,79 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
+      // Spin briefly, then tick, then a short pause before the next item's
+      // turn — a small, simple spinner swapped for a checkmark icon, no
+      // custom painting, so there's no risk of a mis-sized render.
+      setState(() => _checklistActiveIndex = i);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
     }
   }
 
-  /// A plain, static reveal: each row brightens in once its turn comes up.
-  /// No spinner, no custom-painted indicator — just icon + text.
+  /// Each row brightens in once its turn comes up: a small spinner shows
+  /// while it's the active item, then swaps to a checkmark once done.
   Widget _checklistItem(
+    BuildContext context,
     String title,
     String subtitle, {
     required bool done,
+    required bool active,
     required bool isLast,
   }) {
+    final reached = done || active;
+    final disableAnimations = MediaQuery.of(context).disableAnimations;
     return AnimatedSlide(
       duration: const Duration(milliseconds: 380),
       curve: Curves.easeOut,
-      offset: done ? Offset.zero : const Offset(0, 0.12),
+      offset: reached ? Offset.zero : const Offset(0, 0.12),
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 380),
         curve: Curves.easeOut,
-        opacity: done ? 1 : 0.35,
+        opacity: reached ? 1 : 0.35,
         child: Padding(
           padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                done ? Icons.check_circle_rounded : Icons.circle_outlined,
-                color: done ? Colors.white : const Color(0xFF3A3A3A),
-                size: 22,
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: done
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          key: ValueKey('done'),
+                          color: Colors.white,
+                          size: 22,
+                        )
+                      : active
+                      ? (disableAnimations
+                            ? const Icon(
+                                Icons.more_horiz_rounded,
+                                key: ValueKey('active-static'),
+                                color: Colors.white,
+                                size: 18,
+                              )
+                            : const Padding(
+                                key: ValueKey('active-spinner'),
+                                padding: EdgeInsets.all(3),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ))
+                      : Icon(
+                          Icons.circle_outlined,
+                          key: const ValueKey('pending'),
+                          color: const Color(0xFF3A3A3A),
+                          size: 22,
+                        ),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -535,7 +583,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Text(
                       title,
                       style: TextStyle(
-                        color: done ? Colors.white : const Color(0xFF6B6B6B),
+                        color: reached
+                            ? Colors.white
+                            : const Color(0xFF6B6B6B),
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -544,7 +594,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: done
+                        color: reached
                             ? const Color(0xFFABABAB)
                             : const Color(0xFF454545),
                         fontSize: 12.5,
@@ -644,9 +694,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       children: [
                         for (var i = 0; i < items.length; i++)
                           _checklistItem(
+                            context,
                             items[i].$1,
                             items[i].$2,
                             done: i < _checklistDoneCount,
+                            active:
+                                i == _checklistActiveIndex &&
+                                i >= _checklistDoneCount,
                             isLast: i == items.length - 1,
                           ),
                       ],
@@ -1060,6 +1114,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Cross-fades between screens (hero -> steps -> building-profile ->
+    // summary) instead of hard-cutting, keyed by whichever "mode" is
+    // currently showing.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 420),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        children: [...previousChildren, ?currentChild],
+      ),
+      child: KeyedSubtree(
+        key: ValueKey(
+          _buildingProfile ? 'building-profile' : 'step-$_step',
+        ),
+        child: _buildStepContent(context),
+      ),
+    );
+  }
+
+  Widget _buildStepContent(BuildContext context) {
     if (_step == 0) {
       return _HeroWelcomePage(
         onGetStarted: _next,
@@ -1818,12 +1893,53 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Icon(
-                                      Icons.check_circle_outline_rounded,
-                                      color: Colors.white,
-                                      size: 32,
+                                    Row(
+                                      children: [
+                                        AvatarImage(
+                                          avatarId: _avatar,
+                                          size: 52,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                _name.text.trim().isEmpty
+                                                    ? 'Driver'
+                                                    : _name.text.trim(),
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              const Text(
+                                                'Profile complete',
+                                                style: TextStyle(
+                                                  color: Colors.white54,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.check_circle_rounded,
+                                          color: Colors.white,
+                                          size: 22,
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(height: 24),
+                                    const SizedBox(height: 20),
+                                    const Divider(color: Color(0xFF292929)),
+                                    const SizedBox(height: 20),
                                     const Text(
                                       'YOUR STARTING POINT',
                                       style: TextStyle(
@@ -1853,7 +1969,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     const SizedBox(height: 24),
                                     const Divider(color: Color(0xFF292929)),
                                     const SizedBox(height: 12),
-                                    _summaryDetail('Your ride', _ride ?? 'Car'),
+                                    _summaryDetail(
+                                      'Your vehicle',
+                                      _vehicle?.shortName ?? _ride ?? 'Car',
+                                    ),
+                                    if ((_vehicle?.nickname ?? '')
+                                        .trim()
+                                        .isNotEmpty)
+                                      _summaryDetail(
+                                        'Nickname',
+                                        _vehicle!.nickname!.trim(),
+                                      ),
                                     _summaryDetail(
                                       'Driving rhythm',
                                       _frequency ?? 'Not set',
