@@ -1555,6 +1555,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     SampleDrivePreview(
                                       active: _step == 6,
                                       height: 218,
+                                      showCaption: false,
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.fromLTRB(
@@ -1583,13 +1584,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                         ],
                                       ),
                                     ),
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      child: Divider(
+                                        color: Color(0xFF262626),
+                                        height: 1,
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        16,
+                                        8,
+                                        8,
+                                      ),
+                                      child: _unitSelector(unit.system),
+                                    ),
                                   ],
                                 ),
                               ),
                             ),
                             if (_step == 6) ...[
-                              const SizedBox(height: 16),
-                              _unitSelector(unit.system),
                               const SizedBox(height: 14),
                               const Center(
                                 child: Text(
