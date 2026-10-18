@@ -209,6 +209,78 @@ class VehicleCatalog {
       emoji: '🚀',
       popularModels: ['720S', '570S', 'Artura', '765LT'],
     ),
+    VehicleMakeInfo(
+      make: 'Kia',
+      emoji: '🏎️',
+      popularModels: ['Stinger GT', 'EV6 GT', 'Forte GT', 'Soul GT-Line'],
+    ),
+    VehicleMakeInfo(
+      make: 'Jeep',
+      emoji: '🏔️',
+      popularModels: [
+        'Grand Cherokee Trackhawk',
+        'Wrangler Rubicon 392',
+        'Gladiator Mojave',
+      ],
+    ),
+    VehicleMakeInfo(
+      make: 'Lexus',
+      emoji: '🏎️',
+      popularModels: ['RC F', 'IS 500', 'LC 500', 'GX 550'],
+    ),
+    VehicleMakeInfo(
+      make: 'Acura',
+      emoji: '🏎️',
+      popularModels: ['Integra Type S', 'TLX Type S', 'NSX'],
+    ),
+    VehicleMakeInfo(
+      make: 'Volvo',
+      emoji: '🏎️',
+      popularModels: [
+        'S60 Polestar Engineered',
+        'XC60 Polestar',
+        'V60 Cross Country',
+      ],
+    ),
+    VehicleMakeInfo(
+      make: 'Jaguar',
+      emoji: '🐆',
+      popularModels: ['F-Type R', 'XE SV Project 8', 'F-Pace SVR'],
+    ),
+    VehicleMakeInfo(
+      make: 'Land Rover',
+      emoji: '🏔️',
+      popularModels: [
+        'Range Rover Sport SVR',
+        'Defender V8',
+        'Discovery Sport',
+      ],
+    ),
+    VehicleMakeInfo(
+      make: 'Mini',
+      emoji: '🏁',
+      popularModels: ['Cooper S', 'John Cooper Works', 'Countryman JCW'],
+    ),
+    VehicleMakeInfo(
+      make: 'Aston Martin',
+      emoji: '🏎️',
+      popularModels: ['Vantage', 'DB11', 'DBS Superleggera'],
+    ),
+    VehicleMakeInfo(
+      make: 'Maserati',
+      emoji: '🔱',
+      popularModels: ['MC20', 'Ghibli Trofeo', 'Levante Trofeo'],
+    ),
+    VehicleMakeInfo(
+      make: 'Bentley',
+      emoji: '🏎️',
+      popularModels: ['Continental GT Speed', 'Flying Spur', 'Bentayga Speed'],
+    ),
+    VehicleMakeInfo(
+      make: 'Alfa Romeo',
+      emoji: '🏁',
+      popularModels: ['Giulia Quadrifoglio', 'Stelvio Quadrifoglio', '4C'],
+    ),
   ];
 
   static const List<VehicleMakeInfo> bikeMakes = [
@@ -219,53 +291,78 @@ class VehicleCatalog {
     ),
     VehicleMakeInfo(
       make: 'Ducati',
-      emoji: '🏁',
+      emoji: '🏍️',
       popularModels: ['Panigale V4', 'Monster', 'Streetfighter V4', 'Hypermotard 698', 'Diavel V4', 'Multistrada V4'],
     ),
     VehicleMakeInfo(
       make: 'Yamaha',
-      emoji: '🚀',
+      emoji: '🏍️',
       popularModels: ['YZF-R7', 'MT-07', 'MT-09', 'YZF-R1', 'Tenere 700', 'YZF-R3', 'MT-10'],
     ),
     VehicleMakeInfo(
       make: 'Kawasaki',
-      emoji: '💚',
+      emoji: '🏍️',
       popularModels: ['Ninja 400', 'Ninja ZX-6R', 'Ninja ZX-10R', 'Z900', 'Z650', 'Ninja H2', 'Ninja 650'],
     ),
     VehicleMakeInfo(
       make: 'Honda',
-      emoji: '🏎️',
+      emoji: '🏍️',
       popularModels: ['CBR600RR', 'CBR1000RR-R', 'CB650R', 'Rebel 500', 'Africa Twin', 'CBR500R'],
     ),
     VehicleMakeInfo(
       make: 'BMW Motorrad',
-      emoji: '⚡',
+      emoji: '🏍️',
       popularModels: ['S1000RR', 'M1000RR', 'R1250GS', 'R1300GS', 'F900R', 'S1000R'],
     ),
     VehicleMakeInfo(
       make: 'KTM',
-      emoji: '🔥',
+      emoji: '🏍️',
       popularModels: ['1290 Super Duke R', '890 Duke', '390 Duke', 'RC 390', '890 Adventure'],
     ),
     VehicleMakeInfo(
       make: 'Suzuki',
-      emoji: '💙',
+      emoji: '🏍️',
       popularModels: ['GSX-R1000', 'GSX-R750', 'GSX-R600', 'Hayabusa', 'GSX-8S', 'SV650'],
     ),
     VehicleMakeInfo(
       make: 'Triumph',
-      emoji: '🏁',
+      emoji: '🏍️',
       popularModels: ['Street Triple 765', 'Speed Triple 1200', 'Daytona 660', 'Bonneville T120'],
     ),
     VehicleMakeInfo(
       make: 'Harley-Davidson',
-      emoji: '🐎',
+      emoji: '🏍️',
       popularModels: ['Sportster S', 'Iron 883', 'Street Glide', 'Fat Boy', 'Pan America 1250'],
     ),
     VehicleMakeInfo(
       make: 'Royal Enfield',
       emoji: '🏍️',
       popularModels: ['Continental GT 650', 'Interceptor 650', 'Hunter 350', 'Himalayan 450'],
+    ),
+    VehicleMakeInfo(
+      make: 'Vespa',
+      emoji: '🛵',
+      popularModels: ['GTS 300', 'Sprint 150', 'Primavera 150'],
+    ),
+    VehicleMakeInfo(
+      make: 'Husqvarna',
+      emoji: '🏍️',
+      popularModels: ['Svartpilen 401', 'Vitpilen 401', '701 Supermoto'],
+    ),
+    VehicleMakeInfo(
+      make: 'Bajaj',
+      emoji: '🏍️',
+      popularModels: ['Pulsar NS200', 'Dominar 400', 'Avenger Cruise 220'],
+    ),
+    VehicleMakeInfo(
+      make: 'Hero',
+      emoji: '🏍️',
+      popularModels: ['Xtreme 160R', 'Karizma XMR', 'Xpulse 200'],
+    ),
+    VehicleMakeInfo(
+      make: 'TVS',
+      emoji: '🏍️',
+      popularModels: ['Apache RR 310', 'Apache RTR 200 4V', 'Ronin'],
     ),
   ];
 

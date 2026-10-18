@@ -411,9 +411,20 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                           final item = filtered[index];
                           final isSel = item.make == _selectedMake;
                           return ListTile(
-                            leading: Text(
-                              item.emoji,
-                              style: const TextStyle(fontSize: 22),
+                            leading: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFF1E212A),
+                              ),
+                              child: Icon(
+                                _isBike
+                                    ? Icons.two_wheeler_rounded
+                                    : Icons.directions_car_rounded,
+                                color: Colors.white70,
+                                size: 18,
+                              ),
                             ),
                             title: Text(
                               item.make,
