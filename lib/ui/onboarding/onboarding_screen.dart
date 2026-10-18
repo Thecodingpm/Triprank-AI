@@ -51,6 +51,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _busy = false;
   bool _preparing = false;
   String _setupStatus = 'Saving your driving preferences';
+  bool _buildingProfile = false;
+  int _checklistActiveIndex = -1;
+  int _checklistDoneCount = 0;
   bool _locationGranted = false;
   bool _automaticTripsEnabled = false;
   String? _error;
@@ -583,6 +586,121 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
   );
 
+  /// Ticks checklist items from pending -> spinning -> done, one at a time,
+  /// so the "Building your profile" screen reads as real (if lightweight)
+  /// work rather than a static message.
+  Future<void> _runProfileBuildAnimation(int itemCount) async {
+    for (var i = 0; i < itemCount; i++) {
+      if (!mounted) return;
+      setState(() => _checklistActiveIndex = i);
+      await Future<void>.delayed(const Duration(milliseconds: 550));
+      if (!mounted) return;
+      setState(() => _checklistDoneCount = i + 1);
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+    }
+  }
+
+  Widget _checklistItem(
+    BuildContext context,
+    String text, {
+    required bool done,
+    required bool active,
+  }) {
+    final reached = done || active;
+    final disableAnimations = MediaQuery.of(context).disableAnimations;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: done
+                ? const Icon(
+                    Icons.check_circle_rounded,
+                    color: Color(0xFF45C777),
+                    size: 22,
+                  )
+                : active
+                ? (disableAnimations
+                      ? const Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        )
+                      : const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ))
+                : const Icon(
+                    Icons.circle_outlined,
+                    color: Color(0xFF333333),
+                    size: 20,
+                  ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 250),
+              style: TextStyle(
+                color: reached ? Colors.white : const Color(0xFF666666),
+                fontSize: 15,
+                fontWeight: reached ? FontWeight.w600 : FontWeight.w400,
+              ),
+              child: Text(text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildingProfileScreen(BuildContext context) {
+    final items = <String>[
+      'Calibrating driver score for your ${_ride ?? 'vehicle'}',
+      'Setting up your ${_country.isNotEmpty ? _country : 'region'} leaderboard',
+      "Tuning insights for '${_focusTitles[_focus ?? 0]}'",
+      'Finalizing your profile',
+    ];
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Building your profile…',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'This only takes a moment.',
+                style: TextStyle(color: Color(0xFFB4B4B4), fontSize: 14),
+              ),
+              const SizedBox(height: 32),
+              for (var i = 0; i < items.length; i++)
+                _checklistItem(
+                  context,
+                  items[i],
+                  done: i < _checklistDoneCount,
+                  active: i == _checklistActiveIndex && i >= _checklistDoneCount,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _summaryDetail(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Row(
@@ -610,7 +728,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _buildingProfile = true;
+      _checklistActiveIndex = -1;
+      _checklistDoneCount = 0;
     });
+    await _runProfileBuildAnimation(4);
+    if (!mounted) return;
+    setState(() => _buildingProfile = false);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
@@ -934,6 +1058,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
     }
     if (_preparing) return _preparationScreen(context);
+    if (_buildingProfile) return _buildingProfileScreen(context);
     final unit = ref.watch(unitProvider);
     final titles = [
       '',
