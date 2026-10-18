@@ -155,11 +155,12 @@ void main() {
       await tester.tap(find.text('Explore without location'));
       // The "Building your profile" checklist (now shown leaving this step,
       // ahead of the summary reveal) stages its own setState calls every
-      // ~550-770ms; pumpAndSettle's 100ms-step heuristic doesn't reliably
-      // carry a multi-stage staggered animation like this one all the way
-      // through, so jump past its known total duration explicitly.
+      // ~950-1400ms (4 items, ~5.6s total); pumpAndSettle's 100ms-step
+      // heuristic doesn't reliably carry a multi-stage staggered animation
+      // like this one all the way through, so jump past its known total
+      // duration explicitly.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 4000));
+      await tester.pump(const Duration(milliseconds: 6000));
       await tester.pumpAndSettle();
       expect(find.text('Alex, you’re ready.'), findsOneWidget);
       expect(find.text('Miles · mph'), findsOneWidget);
