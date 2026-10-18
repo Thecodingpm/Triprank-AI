@@ -49,8 +49,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _countryCode;
   String _country = '';
   bool _busy = false;
-  bool _preparing = false;
-  String _setupStatus = 'Saving your driving preferences';
   bool _buildingProfile = false;
   int _checklistActiveIndex = -1;
   int _checklistDoneCount = 0;
@@ -451,15 +449,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _prepareSummary() async {
     if (_busy) return;
-    final preparationTime = Stopwatch()..start();
     setState(() {
-      _preparing = true;
       _busy = true;
       _error = null;
-      _setupStatus = 'Saving your driving preferences';
     });
-    // Let the loading state paint before beginning persistence.
-    await WidgetsBinding.instance.endOfFrame;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
@@ -473,14 +466,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             drivingFrequency: _frequency!,
           );
       if (!mounted) return;
-      setState(() => _setupStatus = 'Preparing your driving summary');
-      // Keep the transition readable; slow saves need no extra waiting.
-      const minimumDisplayTime = Duration(milliseconds: 2400);
-      final remaining = minimumDisplayTime - preparationTime.elapsed;
-      if (remaining > Duration.zero) await Future<void>.delayed(remaining);
-      if (!mounted) return;
       setState(() {
-        _preparing = false;
         _busy = false;
         _step = 8;
       });
@@ -493,98 +479,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       }
     }
   }
-
-  Widget _preparationScreen(BuildContext context) => PopScope(
-    canPop: !_busy,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && !_busy) setState(() => _preparing = false);
-    },
-    child: Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_busy && !MediaQuery.of(context).disableAnimations)
-                        const SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                            backgroundColor: Color(0xFF252525),
-                          ),
-                        )
-                      else
-                        const Icon(
-                          Icons.tune_rounded,
-                          color: Colors.white,
-                          size: 40,
-                        ),
-                      const SizedBox(height: 32),
-                      const Text(
-                        'Getting your\nTripRank ready.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          letterSpacing: -0.7,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        _error ?? _setupStatus,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white60,
-                          fontSize: 14,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        '${_ride ?? 'Your ride'} · ${_frequency ?? 'Your schedule'} · ${ref.watch(unitProvider).isImperial ? 'Miles' : 'Kilometres'}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_error != null) ...[
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: FilledButton(
-                    onPressed: _prepareSummary,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                    ),
-                    child: const Text('Try again'),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => _preparing = false),
-                  child: const Text('Back'),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 
   /// Ticks checklist items from pending -> spinning -> done, one at a time,
   /// so the "Building your profile" screen reads as real (if lightweight)
@@ -1161,7 +1055,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ).push(MaterialPageRoute(builder: (_) => const SignInScreen())),
       );
     }
-    if (_preparing) return _preparationScreen(context);
     if (_buildingProfile) return _buildingProfileScreen(context);
     final unit = ref.watch(unitProvider);
     final titles = [
