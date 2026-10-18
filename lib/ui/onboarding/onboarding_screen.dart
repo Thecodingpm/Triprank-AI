@@ -493,10 +493,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
       setState(() => _checklistActiveIndex = i);
-      await Future<void>.delayed(const Duration(milliseconds: 550));
+      await Future<void>.delayed(const Duration(milliseconds: 950));
       if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await Future<void>.delayed(const Duration(milliseconds: 450));
     }
   }
 
@@ -510,7 +510,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }) {
     final reached = done || active;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
-    const green = Color(0xFF2ECC71);
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -519,49 +518,65 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             width: 36,
             child: Column(
               children: [
-                Container(
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 400),
+                  curve: Curves.easeOut,
                   width: 36,
                   height: 36,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: done ? green : Colors.transparent,
-                    border: done
+                    color: done ? Colors.white : Colors.transparent,
+                    border: (done || active)
                         ? null
                         : Border.all(
-                            color: active ? Colors.white : const Color(0xFF333333),
+                            color: const Color(0xFF2E2E2E),
                             width: 1.5,
                           ),
                   ),
-                  child: done
-                      ? const Icon(
-                          Icons.check_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        )
-                      : active
-                      ? (disableAnimations
-                            ? const Icon(
-                                Icons.more_horiz_rounded,
-                                color: Colors.white,
-                                size: 18,
-                              )
-                            : const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(scale: animation, child: child),
+                    ),
+                    child: done
+                        ? const Icon(
+                            Icons.check_rounded,
+                            key: ValueKey('done'),
+                            color: Colors.black,
+                            size: 20,
+                          )
+                        : active
+                        ? (disableAnimations
+                              ? const Icon(
+                                  Icons.more_horiz_rounded,
+                                  key: ValueKey('active-static'),
                                   color: Colors.white,
-                                ),
-                              ))
-                      : null,
+                                  size: 18,
+                                )
+                              : const SizedBox(
+                                  key: ValueKey('active-spinner'),
+                                  width: 36,
+                                  height: 36,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.75,
+                                    color: Colors.white,
+                                  ),
+                                ))
+                        : const SizedBox.shrink(key: ValueKey('pending')),
+                  ),
                 ),
                 if (!isLast)
                   Expanded(
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 400),
+                      curve: Curves.easeOut,
                       width: 2,
                       margin: const EdgeInsets.symmetric(vertical: 2),
-                      color: done ? green : const Color(0xFF2A2A2A),
+                      color: done ? Colors.white : const Color(0xFF242424),
                     ),
                   ),
               ],
@@ -570,27 +585,32 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           const SizedBox(width: 16),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : 28, top: 4),
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 32, top: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 250),
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOut,
                     style: TextStyle(
-                      color: reached ? Colors.white : const Color(0xFF6B6B6B),
+                      color: reached ? Colors.white : const Color(0xFF5E5E5E),
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
                     child: Text(title),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFFABABAB),
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOut,
+                    style: TextStyle(
+                      color: reached
+                          ? const Color(0xFFABABAB)
+                          : const Color(0xFF454545),
                       fontSize: 13,
                       height: 1.3,
                     ),
+                    child: Text(subtitle),
                   ),
                 ],
               ),
