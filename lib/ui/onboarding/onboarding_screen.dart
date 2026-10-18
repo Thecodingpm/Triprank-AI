@@ -48,6 +48,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _name = TextEditingController();
   String? _countryCode;
   String _country = '';
+  bool _countryAutoDetected = false;
   bool _busy = false;
   bool _preparing = false;
   String _setupStatus = 'Saving your driving preferences';
@@ -121,6 +122,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         if (guess != null) {
           _country = guess['name']!;
           _countryCode = guess['code'];
+          _countryAutoDetected = true;
         }
       }
       _ride ??= prefs.getString('onboarding_vehicle_type');
@@ -777,6 +779,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       setState(() {
         _country = result['name']!;
         _countryCode = result['code'];
+        _countryAutoDetected = false;
       });
     }
   }
@@ -1220,33 +1223,125 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                             ],
                             if (_step == 4) ...[
-                              ListTile(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                  side: const BorderSide(
-                                    color: Color(0xFF333333),
+                              Semantics(
+                                button: true,
+                                label: _country.isEmpty
+                                    ? 'Choose your country'
+                                    : _country,
+                                child: Material(
+                                  color: const Color(0xFF141414),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    side: const BorderSide(
+                                      color: Color(0xFF2A2A2A),
+                                    ),
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: _busy ? null : _chooseCountry,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(18),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 52,
+                                            height: 52,
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: const Color(0xFF1D1D1D),
+                                              border: Border.all(
+                                                color: const Color(0xFF333333),
+                                              ),
+                                            ),
+                                            child: Icon(
+                                              _country.isEmpty
+                                                  ? Icons.public_rounded
+                                                  : Icons.flag_rounded,
+                                              color: Colors.white,
+                                              size: 24,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 16),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  _country.isEmpty
+                                                      ? 'Choose your country'
+                                                      : _country,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 17,
+                                                    fontWeight:
+                                                        FontWeight.w700,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    if (_country.isNotEmpty &&
+                                                        _countryAutoDetected) ...[
+                                                      const Icon(
+                                                        Icons
+                                                            .auto_awesome_rounded,
+                                                        size: 13,
+                                                        color: Color(
+                                                          0xFF45C777,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                    ],
+                                                    Text(
+                                                      _country.isEmpty
+                                                          ? 'Tap to search'
+                                                          : _countryAutoDetected
+                                                          ? 'Detected automatically'
+                                                          : 'Tap to change',
+                                                      style: TextStyle(
+                                                        color:
+                                                            _country
+                                                                    .isNotEmpty &&
+                                                                _countryAutoDetected
+                                                            ? const Color(
+                                                                0xFF45C777,
+                                                              )
+                                                            : const Color(
+                                                                0xFFB4B4B4,
+                                                              ),
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: Color(0xFF777777),
+                                            size: 24,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                                tileColor: const Color(0xFF161616),
-                                title: Text(
-                                  _country.isEmpty
-                                      ? 'Choose your country'
-                                      : _country,
-                                  style: const TextStyle(color: Colors.white),
+                              ),
+                              const SizedBox(height: 20),
+                              const Text(
+                                'Used for your country leaderboard, and to show distances in the right default units.',
+                                style: TextStyle(
+                                  color: Color(0xFF898989),
+                                  fontSize: 13,
+                                  height: 1.5,
                                 ),
-                                subtitle: Text(
-                                  _country.isEmpty
-                                      ? 'For your country leaderboard'
-                                      : 'Detected automatically · tap to change',
-                                  style: const TextStyle(
-                                    color: Color(0xFFB4B4B4),
-                                  ),
-                                ),
-                                trailing: const Icon(
-                                  Icons.expand_more,
-                                  color: Colors.white,
-                                ),
-                                onTap: _busy ? null : _chooseCountry,
                               ),
                             ],
                             if (_step == 5) ...[
