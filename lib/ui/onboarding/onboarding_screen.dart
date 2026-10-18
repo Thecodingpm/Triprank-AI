@@ -17,7 +17,6 @@ import 'package:trip_pulse_ai/services/notification_service/notification_service
 import 'package:trip_pulse_ai/ui/onboarding/sign_in_screen.dart';
 import 'package:trip_pulse_ai/ui/onboarding/sample_drive_preview.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
-import 'package:trip_pulse_ai/ui/widgets/animated_checkmark.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
 import 'package:trip_pulse_ai/ui/vehicle/add_vehicle_screen.dart';
@@ -51,7 +50,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String _country = '';
   bool _busy = false;
   bool _buildingProfile = false;
-  int _checklistActiveIndex = -1;
   int _checklistDoneCount = 0;
   bool _locationGranted = false;
   bool _automaticTripsEnabled = false;
@@ -454,7 +452,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _busy = true;
       _error = null;
       _buildingProfile = true;
-      _checklistActiveIndex = -1;
       _checklistDoneCount = 0;
     });
     await _runProfileBuildAnimation(4);
@@ -496,124 +493,67 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _runProfileBuildAnimation(int itemCount) async {
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
-      setState(() => _checklistActiveIndex = i);
-      await Future<void>.delayed(const Duration(milliseconds: 950));
-      if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await Future<void>.delayed(const Duration(milliseconds: 550));
     }
   }
 
+  /// A plain, static reveal: each row brightens in once its turn comes up.
+  /// No spinner, no custom-painted indicator — just icon + text.
   Widget _checklistItem(
-    BuildContext context,
     String title,
     String subtitle, {
     required bool done,
-    required bool active,
     required bool isLast,
   }) {
-    final reached = done || active;
-    final disableAnimations = MediaQuery.of(context).disableAnimations;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 28,
-            child: Column(
-              children: [
-                SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Smoothly draws the ring into a checkmark on
-                      // completion instead of swapping icons instantly.
-                      // While this item is the one spinning, its own ring
-                      // is made transparent so only the spinner shows —
-                      // otherwise the two circles overlap into a muddled
-                      // shape.
-                      AnimatedCheckmark(
-                        active: done,
-                        duration: const Duration(milliseconds: 450),
-                        curve: Curves.easeOutCubic,
-                        activeColor: Colors.white,
-                        inactiveColor: active
-                            ? Colors.transparent
-                            : const Color(0xFF2E2E2E),
-                        strokeWidth: 1.6,
-                      ),
-                      if (!disableAnimations)
-                        AnimatedOpacity(
-                          duration: const Duration(milliseconds: 250),
-                          opacity: active ? 1 : 0,
-                          child: const SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.6,
-                              color: Colors.white,
-                            ),
-                          ),
-                        )
-                      else if (active)
-                        const Icon(
-                          Icons.more_horiz_rounded,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                    ],
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 400),
-                      curve: Curves.easeOut,
-                      width: 2,
-                      margin: const EdgeInsets.symmetric(vertical: 2),
-                      color: done ? Colors.white : const Color(0xFF242424),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : 22, top: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOut,
-                    style: TextStyle(
-                      color: reached ? Colors.white : const Color(0xFF5E5E5E),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    child: Text(title),
-                  ),
-                  const SizedBox(height: 2),
-                  AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOut,
-                    style: TextStyle(
-                      color: reached
-                          ? const Color(0xFFABABAB)
-                          : const Color(0xFF454545),
-                      fontSize: 12.5,
-                      height: 1.3,
-                    ),
-                    child: Text(subtitle),
-                  ),
-                ],
+    return AnimatedSlide(
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOut,
+      offset: done ? Offset.zero : const Offset(0, 0.12),
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOut,
+        opacity: done ? 1 : 0.35,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                done ? Icons.check_circle_rounded : Icons.circle_outlined,
+                color: done ? Colors.white : const Color(0xFF3A3A3A),
+                size: 22,
               ),
-            ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: done ? Colors.white : const Color(0xFF6B6B6B),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: done
+                            ? const Color(0xFFABABAB)
+                            : const Color(0xFF454545),
+                        fontSize: 12.5,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -701,13 +641,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       children: [
                         for (var i = 0; i < items.length; i++)
                           _checklistItem(
-                            context,
                             items[i].$1,
                             items[i].$2,
                             done: i < _checklistDoneCount,
-                            active:
-                                i == _checklistActiveIndex &&
-                                i >= _checklistDoneCount,
                             isLast: i == items.length - 1,
                           ),
                       ],
