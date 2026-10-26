@@ -2,7 +2,7 @@
 const {before,after,test} = require('node:test');
 const {readFileSync} = require('node:fs');
 const {initializeTestEnvironment,assertFails,assertSucceeds} = require('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,deleteDoc,getDoc,collection,query,where,getDocs,writeBatch,serverTimestamp} = require('firebase/firestore');
+const {doc,setDoc,updateDoc,deleteDoc,getDoc,collection,query,where,getDocs,writeBatch,serverTimestamp,limit,orderBy,startAt,endAt,documentId} = require('firebase/firestore');
 let env;
 before(async () => {
   env = await initializeTestEnvironment({projectId:'demo-triprank-security',firestore:{rules:readFileSync('../firestore.rules','utf8')}});
@@ -13,7 +13,6 @@ before(async () => {
     await setDoc(doc(db,'config/username_registry'),{ready:true});
     await setDoc(doc(db,'leaderboard/alice'),{userId:'alice',driverScore:90,isPro:true});
     await setDoc(doc(db,'promo_codes/SECRET'),{active:true,durationDays:7});
-    for (const c of ['driver_battles','live_battles']) await setDoc(doc(db,`${c}/room`),{participants:['alice','bob'],winnerId:null});
     await setDoc(doc(db,'premium_grants/alice'),{source:'promo'});
     await setDoc(doc(db,'users/alice/blocks/mallory'),{uid:'mallory'});
     await setDoc(doc(db,'friendships/alice_bob'),{
@@ -44,17 +43,6 @@ test('no authenticated client can edit or inspect promo inventory', async () => 
   await assertFails(getDoc(doc(db,'promo_codes/SECRET')));
   await assertFails(updateDoc(doc(db,'promo_codes/SECRET'),{active:true,durationDays:365}));
 });
-test('battle reads restricted to participants; all client mutations rejected', async () => {
-  for (const c of ['driver_battles','live_battles']) {
-    const alice=env.authenticatedContext('alice').firestore(), outsider=env.authenticatedContext('mallory').firestore();
-    await assertSucceeds(getDoc(doc(alice,`${c}/room`)));
-    await assertFails(getDoc(doc(outsider,`${c}/room`)));
-    await assertFails(updateDoc(doc(alice,`${c}/room`),{winnerId:'alice'}));
-    await assertFails(deleteDoc(doc(outsider,`${c}/room`)));
-    await assertFails(setDoc(doc(outsider,`${c}/new`),{participants:['alice']}));
-    await assertSucceeds(getDocs(query(collection(alice,c),where('participants','array-contains','alice'))));
-  }
-});
 test('leaderboard stats protected while name/avatar edits work', async () => {
   const db=env.authenticatedContext('alice').firestore();
   await assertSucceeds(updateDoc(doc(db,'leaderboard/alice'),{displayName:'Alice'}));
@@ -67,10 +55,9 @@ test('trip storage belongs to owner and metadata identity cannot be forged', asy
   await assertFails(getDoc(doc(bob,'users/alice/trips/trip')));
   await assertFails(setDoc(doc(alice,'users/alice/trips/trip'),{id:'trip',userId:'bob'}));
 });
-test('anonymous authenticated clients cannot bypass grant or battle protection', async () => {
+test('anonymous authenticated clients cannot bypass grant protection', async () => {
   const db=env.authenticatedContext('guest',{firebase:{sign_in_provider:'anonymous'}}).firestore();
   await assertFails(setDoc(doc(db,'users/guest'),{isPremium:true}));
-  await assertFails(updateDoc(doc(db,'live_battles/room'),{winnerId:'guest'}));
   await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'leaderboard/alice')));
 });
 
@@ -120,7 +107,13 @@ test('names require atomic claims, cannot be stolen, and release only on rename'
   const alice=env.authenticatedContext('alice').firestore();
   const bob=env.authenticatedContext('bob').firestore();
   await assertSucceeds(getDoc(doc(bob,'usernames/alice')));
-  await assertFails(getDocs(collection(bob,'usernames')));
+  // Live friend-search prefix query: bounded (<=20) and signed-in is allowed.
+  await assertSucceeds(getDocs(query(collection(bob,'usernames'),orderBy(documentId()),startAt('al'),endAt('al'),limit(20))));
+  // The cap is enforced server-side, not just trusted from the client.
+  await assertFails(getDocs(query(collection(bob,'usernames'),limit(21))));
+  // Signed-out listing is still blocked outright.
+  const anon=env.unauthenticatedContext().firestore();
+  await assertFails(getDocs(query(collection(anon,'usernames'),limit(20))));
   await assertFails(setDoc(doc(bob,'usernames/alice'),{userId:'bob'}));
   await assertFails(deleteDoc(doc(alice,'usernames/alice')));
   const invalid=writeBatch(bob);
@@ -270,4 +263,28 @@ test('Drive Together reads are participant-only and all client writes are reject
   await assertFails(updateDoc(doc(member,'driveTogetherSessions/rule-session/participants/drive-rule-b'),{state:'ready'}));
   await assertFails(updateDoc(doc(member,'driveTogetherSessions/rule-session/participants/drive-rule-a'),{state:'driving'}));
   await assertFails(setDoc(doc(outsider,'driveTogetherSessions/forged'),{participantIds:['drive-rule-outsider']}));
+});
+test('reports are write-only: a reporter can file one but nobody can read, edit, or delete it', async () => {
+  const reporter=env.authenticatedContext('alice').firestore();
+  const outsider=env.authenticatedContext('mallory').firestore();
+  const validReport={reporterUid:'alice',targetUid:'bob',reason:'Spam',createdAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(collection(reporter,'reports')),validReport));
+  await assertSucceeds(setDoc(doc(collection(reporter,'reports')),{...validReport,details:'Extra context'}));
+  // Cannot forge the reporter identity, report yourself, omit a reason, or exceed the length caps.
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,reporterUid:'mallory'}));
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,targetUid:'alice'}));
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,reason:''}));
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,reason:'x'.repeat(41)}));
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,details:'x'.repeat(501)}));
+  await assertFails(setDoc(doc(collection(reporter,'reports')),{...validReport,extra:'field'}));
+  await assertFails(setDoc(doc(outsider,'reports/forged'),{...validReport,reporterUid:'alice'}));
+  // Nobody — not even the reporter — can read, list, update, or delete a report back.
+  const existing=doc(reporter,'reports/existing');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(),'reports/existing'),{reporterUid:'alice',targetUid:'bob',reason:'Spam',createdAt:serverTimestamp()});
+  });
+  await assertFails(getDoc(existing));
+  await assertFails(getDocs(collection(reporter,'reports')));
+  await assertFails(updateDoc(existing,{reason:'Other'}));
+  await assertFails(deleteDoc(existing));
 });

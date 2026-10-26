@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
@@ -16,6 +19,7 @@ import 'package:trip_pulse_ai/services/location_region/location_region_service.d
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 import 'package:trip_pulse_ai/ui/onboarding/sign_in_screen.dart';
 import 'package:trip_pulse_ai/ui/onboarding/sample_drive_preview.dart';
+import 'package:trip_pulse_ai/ui/onboarding/sample_route.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
@@ -44,11 +48,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _step = 0;
   String? _ride;
   String _avatar = avatarIds.first;
+  String? _customAvatarPath;
   int? _focus;
   String? _frequency;
+  int? _goal;
   final _name = TextEditingController();
   String? _countryCode;
   String _country = '';
+  bool _countryManuallySet = false;
   bool _busy = false;
   bool _buildingProfile = false;
   int _checklistDoneCount = 0;
@@ -77,6 +84,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     'Explore driving scores and insights from your trips.',
     'See your progress alongside drivers in your country.',
   ];
+  static const _goalTitles = [
+    'Save on insurance',
+    'Drive safer',
+    'Compete with friends',
+    'Just track my trips',
+  ];
+  static const _goalDescriptions = [
+    'Many insurers reward low-risk drivers. Build a score you can point to.',
+    'Get feedback after every trip so risky habits don’t stick around.',
+    'Climb the leaderboard and challenge drivers near you.',
+    'Keep a simple log of your routes, distance and time.',
+  ];
+  static const _goalIcons = [
+    Icons.savings_rounded,
+    Icons.shield_rounded,
+    Icons.emoji_events_rounded,
+    Icons.route_rounded,
+  ];
 
   @override
   void initState() {
@@ -84,6 +109,40 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (widget.startAtProfileSetup) _step = 1;
     _restore();
     _checkLocationPermission();
+    _refineCountryFromGps();
+  }
+
+  /// Phone region (locale) is a formatting preference, not a location — on
+  /// devices without a matching locale variant (e.g. no "English (Pakistan)"
+  /// option) it silently guesses the wrong country. If location permission
+  /// is already granted, correct the guess with real GPS data. No permission
+  /// prompt is triggered here — this only acts when access already exists.
+  Future<void> _refineCountryFromGps({bool requestPermission = false}) async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (requestPermission && permission == LocationPermission.denied) {
+        // By the time the country step is reached, the screen's own
+        // subtitle ("Used for your country leaderboard...") has already
+        // told the user why — asking for location right here, instead of
+        // only at the later dedicated location step, is what actually
+        // fixes a wrong locale-based guess instead of just explaining it.
+        permission = await Geolocator.requestPermission();
+      }
+      final granted =
+          permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+      if (!granted) return;
+      final location = await LocationRegionService().detectLocation();
+      if (location == null || location.countryCode.isEmpty) return;
+      if (!mounted || _countryManuallySet) return;
+      final match = _findCountryByCode(location.countryCode);
+      setState(() {
+        _country = match?['name'] ?? location.country;
+        _countryCode = match?['code'] ?? location.countryCode;
+      });
+    } catch (_) {
+      // GPS unavailable — keep the locale-based guess
+    }
   }
 
   Future<void> _checkLocationPermission() async {
@@ -129,10 +188,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _ride ??= prefs.getString('onboarding_vehicle_type');
       _focus ??= prefs.getInt('onboarding_driving_focus');
       _frequency ??= prefs.getString('onboarding_driving_frequency');
+      _goal ??= prefs.getInt('onboarding_goal');
       _automaticTripsEnabled =
           prefs.getBool(AutoDriveDetector.prefKeyAutoDetectDrives) ?? false;
       _linkedEmail = service.linkedEmail;
       if (_focus != null && (_focus! < 0 || _focus! > 2)) _focus = null;
+      if (_goal != null && (_goal! < 0 || _goal! > 3)) _goal = null;
     });
   }
 
@@ -265,10 +326,90 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     super.dispose();
   }
 
-  void _next() => setState(() {
-    _error = null;
-    _step++;
-  });
+  void _next() {
+    setState(() {
+      _error = null;
+      _step++;
+    });
+    if (_step == 3 && !_countryManuallySet) {
+      _refineCountryFromGps(requestPermission: true);
+    }
+  }
+
+  // Continue button handler for steps with no real async work: a brief
+  // held/loading state so the tap reads as acknowledged instead of an
+  // instant cut, matching the delay already used for other micro-interactions
+  // in this screen. _busy also disables the button for the duration, so this
+  // can't double-fire.
+  Future<void> _advance() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _next();
+  }
+
+  Future<void> _pickCustomAvatar() async {
+    HapticFeedback.selectionClick();
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: const Color(0xFF171717),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library_rounded,
+                  color: Colors.white,
+                ),
+                title: const Text(
+                  'Choose from library',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: Colors.white,
+                ),
+                title: const Text(
+                  'Take a photo',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null) return;
+    final image = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 86,
+      maxWidth: 1200,
+      maxHeight: 1200,
+    );
+    if (!mounted || image == null) return;
+    setState(() => _customAvatarPath = image.path);
+  }
 
   Future<void> _addVehicleDetails() async {
     final vehicleType = _ride;
@@ -324,66 +465,53 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
   }
 
-  Future<void> _saveIdentity() async {
+  Future<String?> _persistProfile() async {
     final name = _name.text.trim();
     final validation = UserProfileService.nameValidationError(name);
-    if (validation != null) {
-      setState(() => _error = validation);
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final service = ref.read(userProfileServiceProvider);
-      await service.ensureAuthenticated();
+    if (validation != null) throw StateError(validation);
 
-      final previous = await service.getLocation();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('onboarding_vehicle_type', _ride!);
-      await prefs.setInt('onboarding_driving_focus', _focus!);
-      await prefs.setString('onboarding_driving_frequency', _frequency!);
+    final service = ref.read(userProfileServiceProvider);
+    await service.ensureAuthenticated();
+    final previous = await service.getLocation();
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setString('onboarding_vehicle_type', _ride!),
+      prefs.setInt('onboarding_driving_focus', _focus!),
+      prefs.setString('onboarding_driving_frequency', _frequency!),
+    ]);
 
-      // saveDisplayName's own transaction already enforces uniqueness and
-      // throws the same "taken" message _nameFailure expects, so there's no
-      // need to pay for a separate isNameAvailable round trip here too — the
-      // live debounced check while typing already covers that UX. The rest
-      // are independent fields on the same doc; run them together instead
-      // of four sequential round trips.
-      await service.saveDisplayName(name);
-      await Future.wait([
-        service.saveAvatarId(_avatar),
-        service.saveLocation(
-          city: previous['countryCode'] == _countryCode
-              ? previous['city'] ?? ''
-              : '',
-          state: previous['countryCode'] == _countryCode
-              ? previous['state'] ?? ''
-              : '',
-          country: _country,
-          countryCode: _countryCode ?? '',
-          region: previous['countryCode'] == _countryCode
-              ? previous['region'] ?? ''
-              : '',
-        ),
-        service.saveVehicleType(_ride!),
-        service.saveOnboardingPreferences(
-          drivingFocus: _focus!,
-          drivingFrequency: _frequency!,
-        ),
-      ]);
-      if (mounted) _next();
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _nameFeedback = _nameFailure(error);
-          _error = null;
-        });
+    await service.saveDisplayName(name);
+    String? avatarUploadWarning;
+    if (_customAvatarPath != null) {
+      try {
+        _avatar = await service.saveCustomAvatar(File(_customAvatarPath!));
+      } catch (_) {
+        avatarUploadWarning =
+            'Your profile was saved, but the custom image could not be uploaded yet.';
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
+    await Future.wait([
+      service.saveAvatarId(_avatar),
+      service.saveLocation(
+        city: previous['countryCode'] == _countryCode
+            ? previous['city'] ?? ''
+            : '',
+        state: previous['countryCode'] == _countryCode
+            ? previous['state'] ?? ''
+            : '',
+        country: _country,
+        countryCode: _countryCode ?? '',
+        region: previous['countryCode'] == _countryCode
+            ? previous['region'] ?? ''
+            : '',
+      ),
+      service.saveVehicleType(_ride!),
+      service.saveOnboardingPreferences(
+        drivingFocus: _focus!,
+        drivingFrequency: _frequency!,
+      ),
+    ]);
+    return avatarUploadWarning;
   }
 
   Future<void> _requestLocation() async {
@@ -396,6 +524,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (status.isGranted) {
         final location = await LocationRegionService().detectLocation();
         if (location != null) {
+          // Trust real GPS over the earlier locale-based guess, unless the
+          // user already picked their own country on the country step.
+          if (!_countryManuallySet && location.countryCode.isNotEmpty) {
+            final match = _findCountryByCode(location.countryCode);
+            if (mounted) {
+              setState(() {
+                _country = match?['name'] ?? location.country;
+                _countryCode = match?['code'] ?? location.countryCode;
+              });
+            } else {
+              _country = match?['name'] ?? location.country;
+              _countryCode = match?['code'] ?? location.countryCode;
+            }
+          }
           await ref
               .read(userProfileServiceProvider)
               .saveLocation(
@@ -459,21 +601,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _checklistDoneCount = 0;
       _checklistActiveIndex = -1;
     });
-    await _runProfileBuildAnimation(4);
-    if (!mounted) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('onboarding_vehicle_type', _ride!);
-      await prefs.setInt('onboarding_driving_focus', _focus!);
-      await prefs.setString('onboarding_driving_frequency', _frequency!);
-      await ref.read(userProfileServiceProvider).saveVehicleType(_ride!);
-      await ref
-          .read(userProfileServiceProvider)
-          .saveOnboardingPreferences(
-            drivingFocus: _focus!,
-            drivingFrequency: _frequency!,
-          );
+      // The dedicated progress screen owns all profile persistence. Earlier
+      // onboarding steps now advance immediately and keep their values in
+      // memory, so network latency never makes a Continue button look stuck.
+      final results = await Future.wait<Object?>([
+        _runProfileBuildAnimation(4),
+        _persistProfile(),
+      ]);
       if (!mounted) return;
+      final avatarUploadWarning = results[1] as String?;
       // Flip off the checklist screen and advance in the same frame, so
       // the step-7 UI never has a chance to flash back up in between.
       setState(() {
@@ -481,12 +618,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _buildingProfile = false;
         _step = 8;
       });
-    } catch (_) {
+      if (avatarUploadWarning != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(avatarUploadWarning)));
+      }
+    } catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
           _buildingProfile = false;
-          _error = 'Could not save your preferences. Please try again.';
+          _error = _nameFailure(error);
         });
       }
     }
@@ -596,9 +738,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Text(
                       title,
                       style: TextStyle(
-                        color: reached
-                            ? Colors.white
-                            : const Color(0xFF6B6B6B),
+                        color: reached ? Colors.white : const Color(0xFF6B6B6B),
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -761,6 +901,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await prefs.setString('onboarding_vehicle_type', _ride!);
       await prefs.setInt('onboarding_driving_focus', _focus!);
       await prefs.setString('onboarding_driving_frequency', _frequency!);
+      if (_goal != null) await prefs.setInt('onboarding_goal', _goal!);
       await ref.read(userProfileServiceProvider).saveVehicleType(_ride!);
       await ref
           .read(userProfileServiceProvider)
@@ -769,8 +910,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             drivingFrequency: _frequency!,
           );
       await ref.read(userProfileServiceProvider).markSetupDone();
-      // This flow owns the first offer; avoid a duplicate dashboard paywall.
-      await prefs.setBool('has_seen_first_launch_paywall', true);
       if (!mounted) return;
       // Temporarily bypassed for development flow: Onboarding -> Dashboard
       final isPremium =
@@ -820,10 +959,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   });
                 }
                 return EnroadPaywallView(
-                  // Hard paywall: this is the first offer right after
-                  // onboarding, with the user's own trial/plan setup —
-                  // closing it only happens via a completed purchase
-                  // (handled by the listeners above), not a dismiss tap.
+                  // Hard paywall by explicit product decision: this is the
+                  // one-time offer right after onboarding, paired with the
+                  // Google Play free trial — no close button, back gesture
+                  // does nothing. Closing only happens via a completed
+                  // purchase/trial start (handled by the listeners above).
                   allowDismiss: false,
                   onClose: () => Navigator.of(offerContext).pop(),
                 );
@@ -863,19 +1003,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         return StatefulBuilder(
           builder: (context, update) {
             final trimmedQuery = query.trim().toLowerCase();
-            final items = onboardingCountries
-                .where(
-                  (c) => c['name']!.toLowerCase().contains(trimmedQuery),
-                )
-                .toList()
-              ..sort((a, b) {
-                final aName = a['name']!.toLowerCase();
-                final bName = b['name']!.toLowerCase();
-                final aStarts = aName.startsWith(trimmedQuery);
-                final bStarts = bName.startsWith(trimmedQuery);
-                if (aStarts != bStarts) return aStarts ? -1 : 1;
-                return aName.compareTo(bName);
-              });
+            final items =
+                onboardingCountries
+                    .where(
+                      (c) => c['name']!.toLowerCase().contains(trimmedQuery),
+                    )
+                    .toList()
+                  ..sort((a, b) {
+                    final aName = a['name']!.toLowerCase();
+                    final bName = b['name']!.toLowerCase();
+                    final aStarts = aName.startsWith(trimmedQuery);
+                    final bStarts = bName.startsWith(trimmedQuery);
+                    if (aStarts != bStarts) return aStarts ? -1 : 1;
+                    return aName.compareTo(bName);
+                  });
             return SafeArea(
               child: SizedBox(
                 height: MediaQuery.sizeOf(context).height * .78,
@@ -935,6 +1076,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       setState(() {
         _country = result['name']!;
         _countryCode = result['code'];
+        _countryManuallySet = true;
       });
     }
   }
@@ -959,13 +1101,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
   );
 
-  Widget _vehicleTile(String title, IconData icon) {
+  Widget _vehicleTile({
+    required String title,
+    required String subtitle,
+    required bool isCar,
+  }) {
     final selected = _ride == title;
     return Semantics(
+      label: '$title. $subtitle',
       selected: selected,
       button: true,
       child: AnimatedScale(
-        scale: selected ? 1.02 : 1.0,
+        scale: selected ? 1.01 : 1.0,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
         child: Material(
@@ -979,79 +1126,112 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 280),
               curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+              height: 142,
+              padding: const EdgeInsets.fromLTRB(20, 18, 14, 16),
               decoration: BoxDecoration(
                 color: selected
-                    ? const Color(0xFF1C1C1C)
+                    ? const Color(0xFFF3F3F1)
                     : const Color(0xFF111111),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: selected ? Colors.white : const Color(0xFF2A2A2A),
-                  width: selected ? 1.4 : 1,
+                  color: selected
+                      ? const Color(0xFFF3F3F1)
+                      : const Color(0xFF303030),
                 ),
                 boxShadow: selected
                     ? [
                         BoxShadow(
-                          color: Colors.white.withValues(alpha: 0.08),
-                          blurRadius: 24,
-                          spreadRadius: -4,
+                          color: Colors.black.withValues(alpha: 0.34),
+                          blurRadius: 30,
+                          offset: const Offset(0, 12),
                         ),
                       ]
                     : null,
               ),
-              child: Stack(
-                clipBehavior: Clip.none,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Column(
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOut,
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: selected
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : const Color(0xFF1A1A1A),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            color: selected ? Colors.black : Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
                         ),
-                        child: Icon(
-                          icon,
-                          color: selected ? Colors.white : Colors.white54,
-                          size: 36,
+                        const SizedBox(height: 7),
+                        Text(
+                          subtitle,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: selected
+                                ? const Color(0xFF5E5E5E)
+                                : const Color(0xFF9B9B9B),
+                            fontSize: 13,
+                            height: 1.35,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        title,
-                        style: TextStyle(
-                          color: selected ? Colors.white : Colors.white70,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  Positioned(
-                    top: -10,
-                    right: -4,
-                    child: AnimatedScale(
-                      scale: selected ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOut,
-                      child: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 148,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 18,
+                          bottom: 4,
+                          child: ExcludeSemantics(
+                            child: Image.asset(
+                              isCar
+                                  ? 'assets/images/onboarding_vehicle_car.png'
+                                  : 'assets/images/onboarding_vehicle_bike.png',
+                              fit: BoxFit.contain,
+                              alignment: Alignment.center,
+                              filterQuality: FilterQuality.high,
+                            ),
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.check_rounded,
-                          color: Colors.black,
-                          size: 15,
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected
+                                  ? Colors.black
+                                  : Colors.transparent,
+                              border: selected
+                                  ? null
+                                  : Border.all(color: const Color(0xFF5A5A5A)),
+                            ),
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 180),
+                              scale: selected ? 1 : 0,
+                              child: const Icon(
+                                Icons.check_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
@@ -1075,21 +1255,49 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? const Color(0xFF222222) : const Color(0xFF111111),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: selected ? Colors.white : const Color(0xFF303030),
-          ),
-        ),
+        color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
-          child: Padding(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0xFF232323)
+                  : const Color(0xFF111111),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected ? Colors.white : const Color(0xFF303030),
+                width: selected ? 1.4 : 1,
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        blurRadius: 20,
+                        spreadRadius: -6,
+                      ),
+                    ]
+                  : null,
+            ),
             child: Row(
               children: [
-                Icon(icon, color: Colors.white, size: 28),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 22),
+                ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -1116,10 +1324,32 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(
-                  selected ? Icons.check_circle : Icons.circle_outlined,
-                  color: selected ? Colors.white : const Color(0xFF626262),
-                  size: 22,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected ? Colors.white : const Color(0xFF626262),
+                      width: 1.6,
+                    ),
+                  ),
+                  child: AnimatedScale(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutBack,
+                    scale: selected ? 1 : 0,
+                    child: Container(
+                      width: 11,
+                      height: 11,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1143,9 +1373,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         children: [...previousChildren, ?currentChild],
       ),
       child: KeyedSubtree(
-        key: ValueKey(
-          _buildingProfile ? 'building-profile' : 'step-$_step',
-        ),
+        key: ValueKey(_buildingProfile ? 'building-profile' : 'step-$_step'),
         child: _buildStepContent(context),
       ),
     );
@@ -1162,38 +1390,42 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     if (_buildingProfile) return _buildingProfileScreen(context);
     final unit = ref.watch(unitProvider);
+    final sampleDrive = sampleDriveForCountry(_countryCode);
     final titles = [
       '',
-      'What do you drive?',
-      'What brings you here?',
+      'What do you drive most?',
       'Your driver profile',
       'Where are you driving?',
+      'What brings you here?',
       'Save your account',
       'See every drive clearly.',
       'Ready to record.',
+      'What’s your goal?',
       '${_name.text.trim().isEmpty ? 'Driver' : _name.text.trim()}, you’re ready.',
     ];
     final descriptions = [
       '',
-      'Choose your usual ride. You can change it later.',
-      'Choose what matters most to you. You can explore every feature later.',
-      'A name and avatar for your trips and rankings.',
+      'We’ll personalize your trips, scores, and dashboard for your vehicle.',
+      'Choose a name and image for your trips, rankings, and friends.',
       'For your country leaderboard and regional rankings.',
+      'Choose what matters most to you. You can explore every feature later.',
       'Back up your drives, rankings, and vehicle stats across all devices.',
       'Your route and key stats, together in one view.',
       'Location lets TripRank record your route, speed and distance.',
+      'One more thing, so we can tailor your insights.',
       'Your preferences are saved. Here’s where to begin.',
     ];
     final enabled =
         !_busy &&
         switch (_step) {
           1 => _ride != null,
-          2 => _focus != null && _frequency != null,
-          3 =>
+          2 =>
             UserProfileService.nameValidationError(_name.text) == null &&
                 !_checkingName &&
                 _nameAvailable != false,
-          4 => _country.isNotEmpty,
+          3 => _country.isNotEmpty,
+          4 => _focus != null && _frequency != null,
+          8 => _goal != null,
           _ => true,
         };
     return PopScope(
@@ -1228,7 +1460,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
-                              value: _step / 8,
+                              value: _step / 9,
                               minHeight: 3,
                               color: Colors.white,
                               backgroundColor: const Color(0xFF292929),
@@ -1237,7 +1469,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                         const SizedBox(width: 16),
                         Text(
-                          '0$_step / 08',
+                          '0$_step / 09',
                           style: const TextStyle(
                             color: Color(0xFFAAAAAA),
                             fontSize: 11,
@@ -1272,34 +1504,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             ),
                             const SizedBox(height: 28),
                             if (_step == 1) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _vehicleTile(
-                                      'Car',
-                                      Icons.directions_car_rounded,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: _vehicleTile(
-                                      'Motorbike',
-                                      Icons.two_wheeler_rounded,
-                                    ),
-                                  ),
-                                ],
+                              _vehicleTile(
+                                title: 'Car',
+                                subtitle: 'Personalize your everyday drives',
+                                isCar: true,
                               ),
-                              const SizedBox(height: 24),
-                              const Text(
-                                'Your routes and progress, whichever way you travel.',
-                                style: TextStyle(
-                                  color: Color(0xFF969696),
-                                  fontSize: 13,
-                                  height: 1.5,
-                                ),
+                              const SizedBox(height: 14),
+                              _vehicleTile(
+                                title: 'Motorbike',
+                                subtitle: 'Track every ride on two wheels',
+                                isCar: false,
                               ),
                             ],
-                            if (_step == 2) ...[
+                            if (_step == 4) ...[
                               for (var i = 0; i < 3; i++)
                                 _option(
                                   _focusTitles[i],
@@ -1348,9 +1565,82 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                               const SizedBox(height: 8),
                             ],
-                            if (_step == 3) ...[
+                            if (_step == 2) ...[
                               Center(
-                                child: AvatarImage(avatarId: _avatar, size: 88),
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: ClipOval(
+                                        child: _customAvatarPath != null
+                                            ? Image.file(
+                                                File(_customAvatarPath!),
+                                                width: 88,
+                                                height: 88,
+                                                fit: BoxFit.cover,
+                                              )
+                                            : AvatarImage(
+                                                avatarId: _avatar,
+                                                size: 88,
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: -6,
+                                      bottom: -2,
+                                      child: Semantics(
+                                        button: true,
+                                        label: 'Add your own profile image',
+                                        child: InkWell(
+                                          onTap: _busy
+                                              ? null
+                                              : _pickCustomAvatar,
+                                          customBorder: const CircleBorder(),
+                                          child: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: Colors.white,
+                                              border: Border.all(
+                                                color: Colors.black,
+                                                width: 3,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.add_a_photo_rounded,
+                                              color: Colors.black,
+                                              size: 16,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Center(
+                                child: TextButton(
+                                  onPressed: _busy ? null : _pickCustomAvatar,
+                                  child: Text(
+                                    _customAvatarPath == null
+                                        ? 'Add your own image'
+                                        : 'Change image',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
                               ),
                               const SizedBox(height: 20),
                               SizedBox(
@@ -1365,9 +1655,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     selected: _avatar == avatarIds[i],
                                     button: true,
                                     child: InkWell(
-                                      onTap: () => setState(
-                                        () => _avatar = avatarIds[i],
-                                      ),
+                                      onTap: () => setState(() {
+                                        _customAvatarPath = null;
+                                        _avatar = avatarIds[i];
+                                      }),
                                       child: Container(
                                         padding: const EdgeInsets.all(4),
                                         decoration: BoxDecoration(
@@ -1455,7 +1746,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ],
-                            if (_step == 4) ...[
+                            if (_step == 3) ...[
                               Semantics(
                                 button: true,
                                 label: _country.isEmpty
@@ -1508,8 +1799,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                   style: const TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 17,
-                                                    fontWeight:
-                                                        FontWeight.w700,
+                                                    fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
                                                 const SizedBox(height: 4),
@@ -1556,11 +1846,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     color: const Color(0xFF141414),
                                     borderRadius: BorderRadius.circular(22),
                                     border: Border.all(
-                                      color: const Color(0xFF2ECC71).withValues(alpha: 0.5),
+                                      color: const Color(
+                                        0xFF2ECC71,
+                                      ).withValues(alpha: 0.5),
                                     ),
                                   ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
@@ -1568,7 +1861,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                             width: 44,
                                             height: 44,
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF2ECC71).withValues(alpha: 0.15),
+                                              color: const Color(
+                                                0xFF2ECC71,
+                                              ).withValues(alpha: 0.15),
                                               shape: BoxShape.circle,
                                             ),
                                             child: const Icon(
@@ -1580,7 +1875,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           const SizedBox(width: 14),
                                           Expanded(
                                             child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
                                               children: [
                                                 const Text(
                                                   'Account Connected',
@@ -1599,7 +1895,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                     fontWeight: FontWeight.w500,
                                                   ),
                                                   maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
                                               ],
                                             ),
@@ -1607,7 +1904,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                         ],
                                       ),
                                       const SizedBox(height: 16),
-                                      const Divider(color: Color(0xFF262626), height: 1),
+                                      const Divider(
+                                        color: Color(0xFF262626),
+                                        height: 1,
+                                      ),
                                       const SizedBox(height: 16),
                                       const Text(
                                         'Your driver profile, vehicles, and trips are backed up to the cloud. You can restore them anytime.',
@@ -1628,7 +1928,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: Colors.white,
                                       backgroundColor: const Color(0xFF18181A),
-                                      side: const BorderSide(color: Color(0xFF333333)),
+                                      side: const BorderSide(
+                                        color: Color(0xFF333333),
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(16),
                                       ),
@@ -1646,7 +1948,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                             ),
                                           )
                                         : Row(
-                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
                                             children: [
                                               SvgPicture.asset(
                                                 'assets/icons/google_logo.svg',
@@ -1713,8 +2016,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                   'Continue with Apple',
                                                   style: TextStyle(
                                                     fontSize: 15,
-                                                    fontWeight:
-                                                        FontWeight.w600,
+                                                    fontWeight: FontWeight.w600,
                                                   ),
                                                 ),
                                               ],
@@ -1783,6 +2085,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                       active: _step == 6,
                                       height: 218,
                                       showCaption: false,
+                                      countryCode: _countryCode,
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.fromLTRB(
@@ -1796,16 +2099,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           Expanded(
                                             child: _stat(
                                               'DISTANCE',
-                                              unit.formatDistance(2.744),
+                                              unit.formatDistance(
+                                                sampleDrive.distanceKm,
+                                              ),
                                             ),
                                           ),
                                           Expanded(
-                                            child: _stat('TIME', '8 min'),
+                                            child: _stat(
+                                              'TIME',
+                                              '${sampleDrive.durationMinutes} min',
+                                            ),
                                           ),
                                           Expanded(
                                             child: _stat(
                                               'AVG SPEED',
-                                              unit.formatSpeed(21),
+                                              unit.formatSpeed(
+                                                sampleDrive.averageSpeedKmh,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -1897,6 +2207,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                             ],
                             if (_step == 8) ...[
+                              for (var i = 0; i < _goalTitles.length; i++)
+                                _option(
+                                  _goalTitles[i],
+                                  _goalDescriptions[i],
+                                  _goalIcons[i],
+                                  _goal == i,
+                                  () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _goal = i);
+                                  },
+                                ),
+                            ],
+                            if (_step == 9) ...[
                               Container(
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(24),
@@ -1928,8 +2251,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                     ? 'Driver'
                                                     : _name.text.trim(),
                                                 maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
                                                   color: Colors.white,
                                                   fontSize: 18,
@@ -2014,6 +2336,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           ? 'Automatic'
                                           : 'Manual',
                                     ),
+                                    if (_goal != null)
+                                      _summaryDetail(
+                                        'Your goal',
+                                        _goalTitles[_goal!],
+                                      ),
                                   ],
                                 ),
                               ),
@@ -2075,15 +2402,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         ),
                         onPressed: enabled
-                            ? (_step == 4
-                                  ? _saveIdentity
-                                  : _step == 8
+                            ? (_step == 9
                                   ? _finish
                                   : _step == 7
                                   ? _prepareSummary
                                   : _step == 1
                                   ? _addVehicleDetails
-                                  : _next)
+                                  : _advance)
                             : null,
                         child: _busy
                             ? const SizedBox(
@@ -2095,7 +2420,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               )
                             : Text(
-                                _step == 8
+                                _step == 9
                                     ? 'Continue'
                                     : _step == 7
                                     ? (_locationGranted
@@ -2103,6 +2428,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                           : 'Explore without location')
                                     : _step == 5 && _linkedEmail == null
                                     ? 'Skip for now'
+                                    : _step == 1 && _ride != null
+                                    ? 'Continue with $_ride'
                                     : 'Continue',
                                 style: const TextStyle(
                                   fontSize: 16,

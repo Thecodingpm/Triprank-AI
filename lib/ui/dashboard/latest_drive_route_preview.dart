@@ -6,7 +6,9 @@ import '../../features/maps/domain/map_models.dart';
 import '../../features/maps/domain/trip_map_controller.dart';
 import '../../features/maps/domain/trip_preview_map_style.dart';
 import '../../features/maps/presentation/trip_map_view.dart';
+import '../../core/gps/models/gps_point.dart';
 import '../../features/trip_recording/models/trip.dart';
+import '../../features/trips/domain/route_visualization.dart';
 import '../../features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 
 /// Clean, automotive-dark route preview card for the TripRank Dashboard.
@@ -22,6 +24,16 @@ import '../../features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 class LatestDriveRoutePreview extends ConsumerStatefulWidget {
   /// Cleaned list of coordinates forming the trip route.
   final List<MapCoordinate> route;
+
+  /// Per-point recorded speed (km/h), one entry per [route] point, used to
+  /// color the line by speed instead of a single flat tone. Null/mismatched
+  /// length falls back to the flat amber route.
+  final List<double>? routeSpeedsKmh;
+
+  /// Per-point route colors (one per [route] point) showing driving quality;
+  /// takes precedence over [routeSpeedsKmh]. Null for trips without
+  /// recorded analytics, which keep the speed coloring.
+  final List<Color>? routePointColors;
 
   /// Optional start coordinate override (defaults to [route.firstOrNull]).
   final MapCoordinate? startCoordinate;
@@ -59,6 +71,8 @@ class LatestDriveRoutePreview extends ConsumerStatefulWidget {
   const LatestDriveRoutePreview({
     super.key,
     required this.route,
+    this.routeSpeedsKmh,
+    this.routePointColors,
     this.startCoordinate,
     this.endCoordinate,
     this.isDemo = false,
@@ -85,22 +99,15 @@ class LatestDriveRoutePreview extends ConsumerStatefulWidget {
     double aspectRatio = 1.85,
     double padding = 32.0,
   }) {
-    final cleanRoute = trip.route
-        .where(
-          (p) =>
-              p.latitude.isFinite &&
-              p.longitude.isFinite &&
-              p.latitude.abs() <= 90 &&
-              p.longitude.abs() <= 180,
-        )
-        .map((p) => MapCoordinate(p.latitude, p.longitude))
-        .toList();
+    final clean = _cleanRoute(trip);
 
     return LatestDriveRoutePreview(
       key: key ?? ValueKey(trip.id),
-      route: cleanRoute,
-      startCoordinate: cleanRoute.firstOrNull,
-      endCoordinate: cleanRoute.lastOrNull,
+      route: clean.route,
+      routeSpeedsKmh: clean.speedsKmh,
+      routePointColors: clean.colors,
+      startCoordinate: clean.route.firstOrNull,
+      endCoordinate: clean.route.lastOrNull,
       isDemo: isDemo,
       isLoading: isLoading,
       tripId: trip.id,
@@ -110,6 +117,40 @@ class LatestDriveRoutePreview extends ConsumerStatefulWidget {
       onTap: onTap,
       aspectRatio: aspectRatio,
       padding: padding,
+    );
+  }
+
+  /// The drawable points of [trip] (invalid coordinates dropped) with their
+  /// speeds and driving-quality colors kept index-aligned.
+  static ({
+    List<MapCoordinate> route,
+    List<double> speedsKmh,
+    List<Color>? colors,
+  })
+  _cleanRoute(Trip trip) {
+    bool valid(GpsPoint p) =>
+        p.latitude.isFinite &&
+        p.longitude.isFinite &&
+        p.latitude.abs() <= 90 &&
+        p.longitude.abs() <= 180;
+    final allColors = RouteVisualization.pointColors(trip);
+    final route = <MapCoordinate>[];
+    final speeds = <double>[];
+    final colors = allColors == null ? null : <Color>[];
+    for (var i = 0; i < trip.route.length; i++) {
+      final p = trip.route[i];
+      if (!valid(p)) continue;
+      route.add(MapCoordinate(p.latitude, p.longitude));
+      speeds.add(p.speedKmh);
+      colors?.add(allColors![i]);
+    }
+    // Nothing filtered (the usual case): reuse the cached list so rebuilds
+    // hand the map the identical colors instead of a fresh copy.
+    final unfiltered = route.length == trip.route.length;
+    return (
+      route: route,
+      speedsKmh: speeds,
+      colors: unfiltered ? allColors : colors,
     );
   }
 
@@ -123,10 +164,18 @@ class _LatestDriveRoutePreviewState
   ITripMapController? _controller;
   bool _fitted = false;
   List<MapCoordinate> _lazyRoute = const [];
+  List<double>? _lazySpeedsKmh;
+  List<Color>? _lazyColors;
   bool _isFetchingLazyRoute = false;
 
   List<MapCoordinate> get _effectiveRoute =>
       widget.route.isNotEmpty ? widget.route : _lazyRoute;
+
+  List<double>? get _effectiveSpeedsKmh =>
+      widget.route.isNotEmpty ? widget.routeSpeedsKmh : _lazySpeedsKmh;
+
+  List<Color>? get _effectiveColors =>
+      widget.route.isNotEmpty ? widget.routePointColors : _lazyColors;
 
   bool get _effectiveLoading => widget.isLoading || _isFetchingLazyRoute;
 
@@ -143,6 +192,8 @@ class _LatestDriveRoutePreviewState
         oldWidget.tripId != widget.tripId) {
       _fitted = false;
       _lazyRoute = const [];
+      _lazySpeedsKmh = null;
+      _lazyColors = null;
       _checkLazyFetch();
       if (_controller != null && _effectiveRoute.length >= 2) {
         _fitCamera(_controller!);
@@ -170,19 +221,13 @@ class _LatestDriveRoutePreviewState
       final repo = ref.read(tripRepositoryProvider);
       final trip = await repo.getTripById(tripId);
       if (trip != null && trip.route.isNotEmpty && mounted) {
-        final clean = trip.route
-            .where(
-              (p) =>
-                  p.latitude.isFinite &&
-                  p.longitude.isFinite &&
-                  p.latitude.abs() <= 90 &&
-                  p.longitude.abs() <= 180,
-            )
-            .map((p) => MapCoordinate(p.latitude, p.longitude))
-            .toList();
+        final cleaned = LatestDriveRoutePreview._cleanRoute(trip);
+        final clean = cleaned.route;
 
         setState(() {
           _lazyRoute = clean;
+          _lazySpeedsKmh = cleaned.speedsKmh;
+          _lazyColors = cleaned.colors;
           _isFetchingLazyRoute = false;
         });
 
@@ -209,7 +254,11 @@ class _LatestDriveRoutePreviewState
     _fitted = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !controller.isReady) return;
-      controller.setRoute(route);
+      controller.setRoute(
+        route,
+        speedsKmh: _effectiveSpeedsKmh,
+        pointColors: _effectiveColors,
+      );
       controller.fitRoute(route, padding: widget.padding);
     });
   }
@@ -280,6 +329,8 @@ class _LatestDriveRoutePreviewState
             provider: widget.mapProvider,
             config: widget.mapConfig,
             route: route,
+            routeSpeedsKmh: _effectiveSpeedsKmh,
+            routePointColors: _effectiveColors,
             initialCenter: initialCenter,
             initialZoom: hasRoute ? 16 : 15,
             theme: TripPreviewMapStyle.previewTheme,
@@ -305,7 +356,11 @@ class _LatestDriveRoutePreviewState
             onMapReady: (controller) {
               _controller = controller;
               if (hasRoute) {
-                controller.setRoute(route);
+                controller.setRoute(
+                  route,
+                  speedsKmh: _effectiveSpeedsKmh,
+                  pointColors: _effectiveColors,
+                );
               }
               if (!_fitted && controller.isReady) {
                 _fitCamera(controller);

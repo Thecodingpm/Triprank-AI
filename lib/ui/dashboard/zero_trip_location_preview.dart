@@ -119,11 +119,7 @@ class ZeroTripLocationPreview extends ConsumerWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Colors.transparent,
-              Color(0xB3000000),
-              Color(0xF2000000),
-            ],
+            colors: [Colors.transparent, Color(0xB3000000), Color(0xF2000000)],
             stops: [0.0, 0.45, 1.0],
           ),
         ),
@@ -165,7 +161,9 @@ class _ZeroTripLocatingSurface extends StatelessWidget {
                 color: TripPreviewMapStyle.amberAccent.withValues(alpha: 0.8),
                 boxShadow: [
                   BoxShadow(
-                    color: TripPreviewMapStyle.amberAccent.withValues(alpha: 0.4),
+                    color: TripPreviewMapStyle.amberAccent.withValues(
+                      alpha: 0.4,
+                    ),
                     blurRadius: 8,
                     spreadRadius: 2,
                   ),

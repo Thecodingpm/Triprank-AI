@@ -50,14 +50,11 @@ class _DemoTripScreenState extends ConsumerState<DemoTripScreen> {
             previewTrips: trips,
             showActions: false,
             startKey: const ValueKey('demo-start'),
-            battleKey: const ValueKey('demo-battle'),
             onStartTrip: () {},
             onViewTrip: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => DemoTripDetails(
-                  trip: trips.first,
-                  allTrips: trips,
-                ),
+                builder: (_) =>
+                    DemoTripDetails(trip: trips.first, allTrips: trips),
               ),
             ),
           ),
@@ -107,7 +104,10 @@ class _DemoTripDetailsState extends ConsumerState<DemoTripDetails> {
                 ),
               );
             },
-            child: const Text('Clear demo', style: TextStyle(color: Colors.white70)),
+            child: const Text(
+              'Clear demo',
+              style: TextStyle(color: Colors.white70),
+            ),
           ),
         ],
       ),
@@ -137,8 +137,11 @@ class _DemoTripDetailsState extends ConsumerState<DemoTripDetails> {
           for (final entry in <String, String>{
             'Distance': units.formatDistance(_selectedTrip.distanceKm),
             'Duration': '${_selectedTrip.duration.inMinutes} min',
-            'Average speed': units.formatSpeed(_selectedTrip.analytics!.avgSpeedKmh),
-            'Driver score': '${_selectedTrip.analytics!.overallScore.round()} / 100',
+            'Average speed': units.formatSpeed(
+              _selectedTrip.analytics!.avgSpeedKmh,
+            ),
+            'Driver score':
+                '${_selectedTrip.analytics!.overallScore.round()} / 100',
           }.entries)
             ListTile(
               contentPadding: EdgeInsets.zero,

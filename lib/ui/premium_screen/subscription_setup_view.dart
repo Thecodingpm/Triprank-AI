@@ -4,8 +4,16 @@ import 'package:flutter/material.dart';
 class SubscriptionSetupView extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onClose;
+  final String? title;
+  final String? subtitle;
 
-  const SubscriptionSetupView({super.key, this.onRetry, this.onClose});
+  const SubscriptionSetupView({
+    super.key,
+    this.onRetry,
+    this.onClose,
+    this.title,
+    this.subtitle,
+  });
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -53,9 +61,10 @@ class SubscriptionSetupView extends StatelessWidget {
                       const CircularProgressIndicator(color: Colors.white),
                     const SizedBox(height: 24),
                     Text(
-                      onRetry == null
-                          ? 'Setting things up for you…'
-                          : 'Couldn’t check your subscription',
+                      title ??
+                          (onRetry == null
+                              ? 'Setting things up for you…'
+                              : 'Couldn’t check your subscription'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.white,
@@ -65,9 +74,10 @@ class SubscriptionSetupView extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      onRetry == null
-                          ? 'Checking your account and Pro access.'
-                          : 'Check your connection and try again.',
+                      subtitle ??
+                          (onRetry == null
+                              ? 'Checking your account and Pro access.'
+                              : 'Check your connection and try again.'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white60, fontSize: 14),
                     ),

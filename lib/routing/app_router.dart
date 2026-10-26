@@ -25,7 +25,6 @@ import 'package:trip_pulse_ai/ui/night_driving/night_driving_screen.dart';
 import 'package:trip_pulse_ai/ui/eco_score/eco_score_screen.dart';
 import 'package:trip_pulse_ai/ui/fuel_efficiency/fuel_efficiency_screen.dart';
 import 'package:trip_pulse_ai/ui/improvement_plan/improvement_plan_screen.dart';
-import 'package:trip_pulse_ai/ui/driver_battle/driver_battle_screen.dart';
 import 'package:trip_pulse_ai/ui/hud/hud_cockpit_screen.dart';
 import 'package:trip_pulse_ai/ui/friends/friends_screen.dart';
 import 'package:trip_pulse_ai/ui/friends/friend_profile_screen.dart';
@@ -67,7 +66,6 @@ class AppRoutes {
   static const ecoScore = '/eco-score';
   static const fuelEfficiency = '/fuel-efficiency';
   static const improvementPlan = '/improvement-plan';
-  static const driverBattle = '/driver-battle';
   static const friends = '/friends';
   static const friendProfile = '/friend-profile';
   static const you = '/you';
@@ -93,7 +91,6 @@ const _protectedRoutes = {
   AppRoutes.shareCard,
   AppRoutes.notifications,
   AppRoutes.avatarSelection,
-  AppRoutes.driverBattle,
   AppRoutes.hud,
   AppRoutes.friends,
   AppRoutes.friendProfile,
@@ -265,10 +262,6 @@ GoRouter createAppRouter({
       redirect: (context, state) => AppRoutes.dashboard,
     ),
     GoRoute(
-      path: AppRoutes.driverBattle,
-      builder: (context, state) => const DriverBattleScreen(),
-    ),
-    GoRoute(
       path: '${AppRoutes.friendProfile}/:friendUid',
       builder: (context, state) {
         final friendUid = state.pathParameters['friendUid']!;
@@ -285,8 +278,9 @@ GoRouter createAppRouter({
         final friendUid =
             state.uri.queryParameters['friendUid'] ??
             (state.extra is String ? state.extra as String : '');
-        final initialFriend =
-            state.extra is FriendProfile ? state.extra as FriendProfile : null;
+        final initialFriend = state.extra is FriendProfile
+            ? state.extra as FriendProfile
+            : null;
         return FriendProfileScreen(
           friendUid: friendUid,
           initialFriend: initialFriend,
@@ -312,7 +306,9 @@ GoRouter createAppRouter({
       path: AppRoutes.driveTogetherRecap,
       builder: (context, state) {
         final sessionId =
-            state.extra as String? ?? state.uri.queryParameters['sessionId'] ?? '';
+            state.extra as String? ??
+            state.uri.queryParameters['sessionId'] ??
+            '';
         return DriveTogetherRecapScreen(sessionId: sessionId);
       },
     ),

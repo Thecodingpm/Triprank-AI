@@ -164,8 +164,8 @@ class _DriveTogetherLiveHudState extends State<DriveTogetherLiveHud> {
                               color: item.isArrived
                                   ? const Color(0xFF34C759)
                                   : (item.freshness == PresenceFreshness.stale
-                                      ? Colors.white30
-                                      : const Color(0xFF4DB8FF)),
+                                        ? Colors.white30
+                                        : const Color(0xFF4DB8FF)),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -174,7 +174,7 @@ class _DriveTogetherLiveHudState extends State<DriveTogetherLiveHud> {
                               item.userId == widget.currentUid
                                   ? 'You'
                                   : (widget.participantNames[item.userId] ??
-                                      'Driver'),
+                                        'Driver'),
                               style: TextStyle(
                                 color: item.freshness == PresenceFreshness.stale
                                     ? Colors.white54
@@ -192,8 +192,8 @@ class _DriveTogetherLiveHudState extends State<DriveTogetherLiveHud> {
                               color: item.isArrived
                                   ? const Color(0xFF34C759)
                                   : (item.freshness == PresenceFreshness.stale
-                                      ? Colors.white38
-                                      : Colors.white70),
+                                        ? Colors.white38
+                                        : Colors.white70),
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),

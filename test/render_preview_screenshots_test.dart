@@ -56,9 +56,7 @@ Widget _wrap(Widget child, GlobalKey key) {
           width: 393,
           child: RepaintBoundary(
             key: key,
-            child: SingleChildScrollView(
-              child: child,
-            ),
+            child: SingleChildScrollView(child: child),
           ),
         ),
       ),
@@ -92,7 +90,6 @@ void main() {
         child: _wrap(
           DashboardOverview(
             startKey: GlobalKey(),
-            battleKey: GlobalKey(),
             mapProvider: MapProviderType.legacy,
             onStartTrip: () {},
           ),
@@ -173,7 +170,6 @@ void main() {
         child: _wrap(
           DashboardOverview(
             startKey: GlobalKey(),
-            battleKey: GlobalKey(),
             mapProvider: MapProviderType.legacy,
             onStartTrip: () {},
           ),
@@ -203,11 +199,7 @@ void main() {
           revenueCatServiceProvider.overrideWith((_) => _FakeStore()),
         ],
         child: _wrap(
-          DashboardOverview(
-            startKey: GlobalKey(),
-            battleKey: GlobalKey(),
-            onStartTrip: () {},
-          ),
+          DashboardOverview(startKey: GlobalKey(), onStartTrip: () {}),
           key,
         ),
       ),
@@ -255,11 +247,7 @@ void main() {
           revenueCatServiceProvider.overrideWith((_) => _FakeStore()),
         ],
         child: _wrap(
-          DashboardOverview(
-            startKey: GlobalKey(),
-            battleKey: GlobalKey(),
-            onStartTrip: () {},
-          ),
+          DashboardOverview(startKey: GlobalKey(), onStartTrip: () {}),
           key,
         ),
       ),

@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
 import 'package:trip_pulse_ai/core/analytics/models/trip_analytics.dart';
 import 'package:trip_pulse_ai/core/notifications/auto_weekly_report_service.dart';
 import 'package:trip_pulse_ai/core/notifications/smart_notification_engine.dart';
@@ -13,6 +14,7 @@ import 'package:trip_pulse_ai/features/maps/domain/map_config.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
+import 'package:trip_pulse_ai/features/maps/presentation/map_puck_image_generator.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/live_heading_controller.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/speedometer/viewmodel/speedometer_viewmodel.dart';
@@ -23,16 +25,18 @@ import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_mode
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_progress.dart';
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
 import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provider.dart';
+import 'package:trip_pulse_ai/features/location/social_location_source.dart';
+import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/leaderboard/score_submission_helper.dart';
 import 'package:trip_pulse_ai/services/review/app_review_service.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
 
 import 'components/drive_together_live_hud.dart';
 import 'components/drive_together_map_pins.dart';
+import 'components/live_drive_palette.dart';
+import 'components/participant_pin_image.dart';
 import 'components/end_drive_control.dart';
 import 'components/live_map_controls.dart';
-import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puck.dart';
-import 'components/live_speed_display.dart';
 import 'components/trip_complete_preview.dart';
 import 'components/trip_telemetry_bar.dart';
 
@@ -64,7 +68,12 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // Transient event banner
   String? _recentEventBanner;
   Timer? _eventBannerTimer;
-  int _lastEventCount = 0;
+
+  // Tracks each Drive Together participant's last-seen state so we can
+  // banner a transition into finished/left — otherwise a participant who
+  // ends their trip just silently vanishes from the live HUD with no
+  // indication anything happened.
+  final Map<String, DriveTogetherParticipantState> _lastParticipantStates = {};
 
   // Cached domain route coordinates to avoid per-build allocations
   List<MapCoordinate> _cachedDomainRoute = const [];
@@ -75,11 +84,95 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // Drive Together arrival detector
   final _arrivalDetector = DriveTogetherArrivalDetector();
 
+  // The user's own pointer: an upright native marker drawn at the same
+  // smoothed position the camera follows (see TripMapView.selfMarkerImage),
+  // matching the first-drive map's pointer. The SDK puck lies flat on the
+  // tilted driving map and squashes into an oval.
+  Uint8List? _selfMarkerImage;
+  bool _selfMarkerRotates = true;
+  // Map lighting the current pointer image was drawn for; the default
+  // pointer has a darker variant for the light daytime map.
+  bool? _selfMarkerForLight;
+  final ValueNotifier<double> _selfMarkerRotation = ValueNotifier<double>(0);
+
+  void _syncSelfMarkerRotation() =>
+      _selfMarkerRotation.value = _headingController.puckRotation;
+
+  // Latest rendered pin per participant uid, and the content key it was
+  // requested for, so a pin only re-rasterizes when what it shows changes.
+  final Map<String, Uint8List> _participantPinImages = {};
+  final Map<String, String> _participantPinKeys = {};
+
+  void _ensureParticipantPinImage(
+    String uid, {
+    required String name,
+    required String avatarId,
+    required ParticipantPinStyle style,
+    required double pixelRatio,
+  }) {
+    final key =
+        '$name|$avatarId|${style.statusText}|${style.accent.toARGB32()}|${style.dimmed}|$pixelRatio';
+    if (_participantPinKeys[uid] == key) return;
+    _participantPinKeys[uid] = key;
+    ParticipantPinImage.render(
+          name: name,
+          avatarId: avatarId,
+          statusText: style.statusText,
+          accent: style.accent,
+          dimmed: style.dimmed,
+          pixelRatio: pixelRatio,
+        )
+        .then((bytes) {
+          if (!mounted || _participantPinKeys[uid] != key) return;
+          setState(() => _participantPinImages[uid] = bytes);
+        })
+        .catchError((Object e) {
+          debugPrint('Participant pin render failed: $e');
+          if (_participantPinKeys[uid] == key) _participantPinKeys.remove(uid);
+        });
+  }
+
+  // Same pointer choice as the map SDK puck elsewhere: the saved pin
+  // identity, or the default dot-and-cone. Only the dot-and-cone rotates
+  // with heading; an avatar/emoji badge stays upright.
+  Future<void> _loadSelfMarkerImage({required bool forLightMap}) async {
+    Uint8List bytes;
+    var rotates = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pinType = prefs.getString('user_map_pin_type');
+      if (pinType == null || pinType == 'wheelz_puck' || pinType == 'default') {
+        bytes = await MapPuckImageGenerator.generateWheelzCompositePuckBytes(
+          forLightMap: forLightMap,
+        );
+      } else {
+        bytes = await MapPuckImageGenerator.generatePuckBytes({
+          'pinType': pinType,
+          'avatarId': prefs.getString('user_avatar_id') ?? 'img1',
+          'pinEmoji': prefs.getString('user_map_pin_emoji') ?? '😎',
+          'pinSkin': prefs.getString('user_map_pin_skin') ?? 'cyber_puck',
+        });
+        rotates = false;
+      }
+    } catch (_) {
+      bytes = await MapPuckImageGenerator.generateWheelzCompositePuckBytes(
+        forLightMap: forLightMap,
+      );
+    }
+    if (mounted && _selfMarkerForLight == forLightMap) {
+      setState(() {
+        _selfMarkerImage = bytes;
+        _selfMarkerRotates = rotates;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _headingController.start();
     _headingController.heading.addListener(_onFusedHeadingChanged);
+    _headingController.puckListenable.addListener(_syncSelfMarkerRotation);
   }
 
   @override
@@ -87,7 +180,9 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     _arrivalDetector.reset();
     _eventBannerTimer?.cancel();
     _headingController.heading.removeListener(_onFusedHeadingChanged);
+    _headingController.puckListenable.removeListener(_syncSelfMarkerRotation);
     _headingController.dispose();
+    _selfMarkerRotation.dispose();
     super.dispose();
   }
 
@@ -150,27 +245,6 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     final isRecording = recording.status == RecordingState.recording;
     final isIdle = recording.status == RecordingState.idle;
 
-    // Check for new driving events to show transient feedback
-    if (recording.events.length > _lastEventCount) {
-      _lastEventCount = recording.events.length;
-      final latest = recording.events.last;
-      String? msg;
-      if (latest.type == DrivingEventType.harshBraking) {
-        msg = 'Hard Braking Detected';
-      } else if (latest.type == DrivingEventType.harshAcceleration) {
-        msg = 'Strong Acceleration Detected';
-      } else if (latest.type == DrivingEventType.sharpTurn) {
-        msg = 'Hard Cornering Detected';
-      }
-      if (msg != null) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _triggerEventBanner(msg!),
-        );
-      }
-    } else if (recording.events.isEmpty) {
-      _lastEventCount = 0;
-    }
-
     // Live driver index calculation
     final liveAnalytics = recording.liveAnalytics;
     // UI timers and speed updates must not rescore unchanged trip analytics.
@@ -194,13 +268,35 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       speedKmh: speedometer.currentSpeedKmh,
     );
 
-    final vehicleState = lastPoint != null
+    // Developer Location already correctly overrides what friends see of you
+    // (it feeds socialLocationProvider -> presence broadcast). But Mapbox's
+    // native puck below queries the OS's real GPS directly — our app state
+    // can't touch it — so your own on-screen marker still showed your real
+    // position. Override it here, display-only: real GPS keeps driving the
+    // actual recorded trip (route/speed/distance), only the rendered pin
+    // follows the mock while testing.
+    final mockLocation = ref.watch(developerMockLocationProvider);
+    final useMockLocation =
+        developerLocationToolsAvailable() && mockLocation.enabled;
+    final vehicleState = useMockLocation
         ? MapVehicleState(
-            position: MapCoordinate(lastPoint.latitude, lastPoint.longitude),
-            bearing: lastPoint.heading,
-            speedKmh: speedometer.currentSpeedKmh,
+            position: MapCoordinate(
+              mockLocation.latitude,
+              mockLocation.longitude,
+            ),
+            bearing: 0,
+            speedKmh: 0,
           )
-        : null;
+        : (lastPoint != null
+              ? MapVehicleState(
+                  position: MapCoordinate(
+                    lastPoint.latitude,
+                    lastPoint.longitude,
+                  ),
+                  bearing: lastPoint.heading,
+                  speedKmh: speedometer.currentSpeedKmh,
+                )
+              : null);
 
     if (_cachedRoutePointsLength != recording.routePoints.length) {
       _cachedRoutePointsLength = recording.routePoints.length;
@@ -219,13 +315,15 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     final topOverlayHeight = topSafe + 50.0;
 
     // Bottom overlay height accounting for telemetry and end-drive controls
+    // Bottom sheet: padding + optional drag handle and stats card + the
+    // 56pt start/end pill.
     final double bottomOverlayHeight;
     if (isIdle) {
-      bottomOverlayHeight = 56.0 + 20.0 + bottomSafe;
+      bottomOverlayHeight = 16.0 + 56.0 + 12.0 + bottomSafe;
     } else if (_telemetryExpanded) {
-      bottomOverlayHeight = 155.0 + 42.0 + 30.0 + bottomSafe;
+      bottomOverlayHeight = 26.0 + 146.0 + 14.0 + 56.0 + 12.0 + bottomSafe;
     } else {
-      bottomOverlayHeight = 46.0 + 42.0 + 30.0 + bottomSafe;
+      bottomOverlayHeight = 26.0 + 76.0 + 14.0 + 56.0 + 12.0 + bottomSafe;
     }
 
     // Top boundary of the bottom controls
@@ -301,8 +399,40 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
           )
         : const <DriveTogetherParticipantProgress>[];
 
+    // Notify when a friend finishes or leaves the shared drive — otherwise
+    // they just silently vanish from the live HUD with no indication.
+    if (isGroupDrive) {
+      for (final p in participants) {
+        if (p.userId == currentUid) continue;
+        final previous = _lastParticipantStates[p.userId];
+        final isNowGone =
+            p.state == DriveTogetherParticipantState.finished ||
+            p.state == DriveTogetherParticipantState.left;
+        final wasActive =
+            previous != null &&
+            previous != DriveTogetherParticipantState.finished &&
+            previous != DriveTogetherParticipantState.left;
+        if (isNowGone && wasActive) {
+          final name = participantNames[p.userId] ?? 'Your friend';
+          final msg = p.state == DriveTogetherParticipantState.finished
+              ? '$name finished their drive'
+              : '$name left the drive';
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _triggerEventBanner(msg),
+          );
+        }
+        _lastParticipantStates[p.userId] = p.state;
+      }
+    }
+
     // Build custom map markers for destination & participants
     final customMarkers = <MapCustomMarker>[];
+    // Friends are native map annotations, not Flutter overlays: the map
+    // engine positions them in the same frame as the camera, like the own
+    // GPS puck. An overlay has to be reprojected through an async platform
+    // round trip, which can't keep up with the tilted follow camera and made
+    // friend pins lag and jump.
+    final participantMarkers = <NativeMapMarker>[];
     if (isGroupDrive) {
       final destination = activeGroup.session.destination;
       if (destination != null) {
@@ -328,30 +458,35 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
             p.updatedAt,
             DateTime.now(),
           );
-          customMarkers.add(
-            MapCustomMarker(
+          _ensureParticipantPinImage(
+            p.uid,
+            name: participantNames[p.uid] ?? 'Driver',
+            avatarId: participantAvatarIds[p.uid] ?? 'img1',
+            style: participantPinStyle(
+              state: participant.state,
+              freshness: freshness,
+              speedKmh: p.speedKmh,
+            ),
+            pixelRatio: mediaQuery.devicePixelRatio,
+          );
+          final pinImage = _participantPinImages[p.uid];
+          if (pinImage == null) continue;
+          participantMarkers.add(
+            NativeMapMarker(
               id: 'dt_participant_${p.uid}',
               coordinate: MapCoordinate(p.latitude, p.longitude),
-              width: 120,
-              height: 40,
-              child: GroupParticipantPin(
-                name: participantNames[p.uid] ?? 'Driver',
-                avatarId: participantAvatarIds[p.uid] ?? 'img1',
-                state: participant.state,
-                freshness: freshness,
-                speedKmh: p.speedKmh,
-                onTap: () {
-                  if (_mapController != null) {
-                    setState(() => _isFollowing = false);
-                    _mapController!.setCamera(
-                      MapCameraState(
-                        center: MapCoordinate(p.latitude, p.longitude),
-                        zoom: 15.5,
-                      ),
-                    );
-                  }
-                },
-              ),
+              image: pinImage,
+              onTap: () {
+                if (_mapController != null) {
+                  setState(() => _isFollowing = false);
+                  _mapController!.setCamera(
+                    MapCameraState(
+                      center: MapCoordinate(p.latitude, p.longitude),
+                      zoom: 15.5,
+                    ),
+                  );
+                }
+              },
             ),
           );
         }
@@ -422,6 +557,11 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       }
     }
 
+    final mapLook = _LiveMapLook.forTime(DateTime.now());
+    if (_selfMarkerForLight != mapLook.isLight) {
+      _selfMarkerForLight = mapLook.isLight;
+      _loadSelfMarkerImage(forLightMap: mapLook.isLight);
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: SizedBox.expand(
@@ -441,107 +581,73 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
 
             // ── 1. Full-screen Automotive Map (Fades in when ready) ──
             Positioned.fill(
-              child: AnimatedOpacity(
-                opacity: _mapReady ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 300),
-                child: TripMapView(
-                  config: mapConfig,
-                  theme: const TripMapTheme(
-                    routeColor: Color(0xFFE8E8E8),
-                    routeWidth: 4,
-                    routeGlowWidth: 0,
-                    outerRouteColor: Color(0xB3000000),
-                    outerRouteWidth: 7,
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                // Dark status-bar icons over the light daytime map.
+                value: mapLook.isLight
+                    ? SystemUiOverlayStyle.dark
+                    : SystemUiOverlayStyle.light,
+                child: AnimatedOpacity(
+                  opacity: _mapReady ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 300),
+                  child: TripMapView(
+                    config: mapConfig,
+                    styleUri: _LiveMapLook.styleUri,
+                    theme: mapLook.theme,
                     showStartEndMarkers: false,
-                  ),
-                  showStartEndMarkers: false,
-                  route: domainRoute,
-                  vehicleState: vehicleState,
-                  smoothVehicleMotion: true,
-                  // The camera follows GPS course while driving and holds its
-                  // bearing while parked. The pointer is drawn at
-                  // (device heading - camera bearing), so it points straight up
-                  // when driving and swings with the phone's compass when
-                  // standing still, like Google Maps.
-                  vehicleBuilder: (context, vehicle) => AnimatedBuilder(
-                    animation: _headingController.puckListenable,
-                    builder: (context, _) => AutomotiveLocationPuck(
-                      size: 96,
-                      heading: _headingController.puckRotation,
-                    ),
-                  ),
-                  viewportPadding: dynamicViewportPadding,
-                  customMarkers: customMarkers,
-                  // The own-vehicle dot is rendered as a native Mapbox puck
-                  // (see MapboxTripMapAdapter.updatePuckBearing) so it pans
-                  // in lockstep with the map instead of lagging behind a
-                  // Flutter overlay reprojected after each camera move.
-                  useNativeLocationPuck: true,
-                  cameraMode: _isFollowing
-                      ? (isRecording
-                            ? MapCameraMode.followHeading
-                            : MapCameraMode.follow)
-                      : MapCameraMode.free,
-                  onGesture: () {
-                    if (_isFollowing) {
-                      setState(() => _isFollowing = false);
-                    }
-                  },
-                  onCameraChanged: (camera) {
-                    // Notifier only: no setState, so camera animation at
-                    // display rate never rebuilds the whole cockpit.
-                    _headingController.cameraBearing.value =
-                        ((camera.bearing % 360) + 360) % 360;
-                  },
-                  onMapReady: (controller) {
-                    _mapController = controller;
-                    controller.updatePuckBearing(_headingController.heading.value);
-                    if (!_mapReady && mounted) {
-                      setState(() => _mapReady = true);
-                    }
-                  },
-                ),
-              ),
-            ),
-
-            // ── 2. Top and Bottom Ambient Vignettes ──
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 160,
-              child: IgnorePointer(
-                child: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xDD000000), Colors.transparent],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 260,
-              child: IgnorePointer(
-                child: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [Color(0xFA000000), Colors.transparent],
-                    ),
+                    route: domainRoute,
+                    vehicleState: vehicleState,
+                    smoothVehicleMotion: true,
+                    // The pointer turns with (device heading - camera
+                    // bearing): straight up while driving, swinging with the
+                    // compass when parked, like Google Maps. Developer
+                    // Location just moves vehicleState, so it needs nothing
+                    // special here.
+                    selfMarkerImage: _selfMarkerImage,
+                    selfMarkerRotation: _selfMarkerRotates
+                        ? _selfMarkerRotation
+                        : null,
+                    viewportPadding: dynamicViewportPadding,
+                    customMarkers: customMarkers,
+                    nativeMarkers: participantMarkers,
+                    cameraMode: _isFollowing
+                        ? (isRecording
+                              ? MapCameraMode.followHeading
+                              : MapCameraMode.follow)
+                        : MapCameraMode.free,
+                    onGesture: () {
+                      if (_isFollowing) {
+                        setState(() => _isFollowing = false);
+                      }
+                    },
+                    onCameraChanged: (camera) {
+                      // Notifier only: no setState, so camera animation at
+                      // display rate never rebuilds the whole cockpit.
+                      _headingController.cameraBearing.value =
+                          ((camera.bearing % 360) + 360) % 360;
+                    },
+                    onMapReady: (controller) {
+                      _mapController = controller;
+                      controller.updatePuckBearing(
+                        _headingController.heading.value,
+                      );
+                      if (!_mapReady && mounted) {
+                        setState(() => _mapReady = true);
+                      }
+                    },
                   ),
                 ),
               ),
             ),
 
             // ── 3. Back navigation ──
-            if (Navigator.canPop(context))
+            // Reached via context.go(AppRoutes.liveDrive) (e.g. starting a
+            // Drive Together trip) replaces the stack, leaving nothing to
+            // pop — hiding the button there left no way back to the
+            // dashboard at all (e.g. after a too-short trip that discards
+            // instead of navigating to a recap). Always show it; fall back
+            // to the dashboard when there's truly nothing to pop to.
+            // Hidden while a trip runs (End Trip is the way out then).
+            if (isIdle)
               Positioned(
                 top: 0,
                 left: 0,
@@ -551,7 +657,13 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     padding: const EdgeInsets.all(16),
                     child: _GlassIconButton(
                       icon: Icons.arrow_back_rounded,
-                      onTap: () => Navigator.of(context).maybePop(),
+                      onTap: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).maybePop();
+                        } else {
+                          context.go(AppRoutes.dashboard);
+                        }
+                      },
                     ),
                   ),
                 ),
@@ -606,25 +718,10 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                 ),
               ),
 
-            // ── 5. Speed Display (Active or Ready) ──
-            Positioned(
-              top: controlsRowTop,
-              left: 16,
-              child: LiveSpeedDisplay(
-                speedKmh: speedometer.currentSpeedKmh,
-                formattedSpeed: unit.formatSpeedValue(
-                  speedometer.currentSpeedKmh,
-                ),
-                speedUnitLabel: unit.speedLabel,
-                onToggleUnit: () => ref.read(unitProvider.notifier).toggle(),
-                isRecording: isRecording,
-              ),
-            ),
-
             // ── 5b. Drive Together Live Group HUD ──
             if (isGroupDrive)
               Positioned(
-                top: controlsRowTop + 74.0,
+                top: controlsRowTop,
                 left: 16,
                 child: DriveTogetherLiveHud(
                   session: activeGroup.session,
@@ -670,102 +767,112 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
               bottom: 0,
               left: 0,
               right: 0,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: LiveDrivePalette.sheet,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                  border: Border(
+                    top: BorderSide(color: LiveDrivePalette.glassBorder),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // During Active/Paused trip: Telemetry Bar
-                      if (!isIdle) ...[
-                        TripTelemetryBar(
-                          formattedDistance: unit.formatDistance(
-                            recording.totalDistanceKm,
-                            decimals: 2,
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, isIdle ? 16 : 0, 16, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // During Active/Paused trip: Telemetry Bar
+                        if (!isIdle) ...[
+                          TripTelemetryBar(
+                            formattedDistance: unit.formatDistance(
+                              recording.totalDistanceKm,
+                              decimals: 2,
+                            ),
+                            formattedDuration: _formatDuration(
+                              recording.elapsed,
+                            ),
+                            formattedSpeed: unit.formatSpeed(
+                              speedometer.currentSpeedKmh,
+                            ),
+                            formattedAvgSpeed: unit.formatSpeed(
+                              speedometer.averageSpeedKmh,
+                            ),
+                            formattedTopSpeed: unit.formatSpeed(
+                              speedometer.maxSpeedKmh,
+                            ),
+                            scoreValue: liveScore.overall,
+                            scoreGrade: liveScore.grade,
+                            longitudinalG: recording.liveDisplayLongitudinalG,
+                            lateralG: recording.liveDisplayLateralG,
+                            calibrationState: recording.motionCalibrationState,
+                            eventCount: recording.events.length,
+                            isExpanded: _telemetryExpanded,
+                            onToggleExpand: () {
+                              setState(() {
+                                _telemetryExpanded = !_telemetryExpanded;
+                              });
+                            },
                           ),
-                          formattedDuration: _formatDuration(recording.elapsed),
-                          formattedAvgSpeed: unit.formatSpeed(
-                            speedometer.averageSpeedKmh,
-                          ),
-                          formattedTopSpeed: unit.formatSpeed(
-                            speedometer.maxSpeedKmh,
-                          ),
-                          scoreValue: liveScore.overall,
-                          scoreGrade: liveScore.grade,
-                          longitudinalG: recording.liveDisplayLongitudinalG,
-                          lateralG: recording.liveDisplayLateralG,
-                          calibrationState: recording.motionCalibrationState,
-                          eventCount: recording.events.length,
-                          isExpanded: _telemetryExpanded,
-                          onToggleExpand: () {
-                            setState(() {
-                              _telemetryExpanded = !_telemetryExpanded;
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                      ],
+                          const SizedBox(height: 14),
+                        ],
 
-                      // Start or End Control
-                      EndDriveControl(
-                        isRecording: !isIdle,
-                        onStart: () async {
-                          final agreed = await showBackgroundLocationDisclosure(
-                            context,
-                          );
-                          if (agreed && context.mounted) {
-                            setState(() => _isFollowing = true);
+                        // Start or End Control
+                        EndDriveControl(
+                          isRecording: !isIdle,
+                          onStart: () async {
+                            final agreed =
+                                await showBackgroundLocationDisclosure(context);
+                            if (agreed && context.mounted) {
+                              setState(() => _isFollowing = true);
+                              ref
+                                  .read(tripRecordingProvider.notifier)
+                                  .startTrip();
+                            }
+                          },
+                          onConfirmEnd: () async {
+                            final trip = await ref
+                                .read(tripRecordingProvider.notifier)
+                                .stopTrip();
+                            ref.read(soloDestinationProvider.notifier).state =
+                                null;
+                            if (trip == null) {
+                              if (mounted && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Drive at least 10 metres to save a trip.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } else {
+                              ref
+                                  .read(smartNotificationProvider.notifier)
+                                  .onTripCompleted(trip);
+                              ref
+                                  .read(autoWeeklyReportProvider.notifier)
+                                  .checkForNewReport();
+                              submitScoreAfterTrip(ref, trip);
+                              AppReviewService.onTripCompleted();
+                              if (mounted && context.mounted) {
+                                context.pushReplacement(
+                                  '/trip-recap/${trip.id}',
+                                  extra: trip,
+                                );
+                              }
+                            }
+                          },
+                          onDiscard: () {
                             ref
                                 .read(tripRecordingProvider.notifier)
-                                .startTrip();
-                          }
-                        },
-                        onConfirmEnd: () async {
-                          final trip = await ref
-                              .read(tripRecordingProvider.notifier)
-                              .stopTrip();
-                          ref.read(soloDestinationProvider.notifier).state =
-                              null;
-                          if (trip == null) {
-                            if (mounted && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Drive at least 10 metres to save a trip.',
-                                  ),
-                                ),
-                              );
-                            }
-                          } else {
-                            ref
-                                .read(smartNotificationProvider.notifier)
-                                .onTripCompleted(trip);
-                            ref
-                                .read(autoWeeklyReportProvider.notifier)
-                                .checkForNewReport();
-                            submitScoreAfterTrip(ref, trip);
-                            AppReviewService.onTripCompleted();
-                            if (mounted && context.mounted) {
-                              context.pushReplacement(
-                                '/trip-recap/${trip.id}',
-                                extra: trip,
-                              );
-                            }
-                          }
-                        },
-                        onDiscard: () {
-                          ref
-                              .read(tripRecordingProvider.notifier)
-                              .discardTrip();
-                          ref.read(soloDestinationProvider.notifier).state =
-                              null;
-                        },
-                      ),
-                    ],
+                                .discardTrip();
+                            ref.read(soloDestinationProvider.notifier).state =
+                                null;
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -823,14 +930,17 @@ class _GlassIconButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: const Color(0xEE111111),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: const Color(0xFF222222), width: 1),
+        width: 44,
+        height: 44,
+        decoration: const BoxDecoration(
+          color: LiveDrivePalette.glass,
+          shape: BoxShape.circle,
+          border: Border.fromBorderSide(
+            BorderSide(color: LiveDrivePalette.glassBorder),
+          ),
+          boxShadow: LiveDrivePalette.floatingShadow,
         ),
-        child: Icon(icon, color: Colors.white70, size: 18),
+        child: Icon(icon, color: Colors.white, size: 20),
       ),
     );
   }
@@ -859,3 +969,48 @@ class _LiveDriveGridPainter extends CustomPainter {
 
 /// Alias for canonical active drive mode view.
 typedef ActiveDriveView = LiveDriveScreen;
+
+/// Driving map look: Mapbox Standard (3D buildings, landmarks, places) with
+/// its lighting following the time of day, like Google Maps' automatic night
+/// mode. One instance per preset, so rebuilds don't re-apply the theme.
+class _LiveMapLook {
+  static const styleUri = 'mapbox://styles/mapbox/standard';
+  static const _gold = Color(0xFFE0B556);
+  static final Map<String, _LiveMapLook> _byPreset = {};
+
+  final String preset;
+  final TripMapTheme theme;
+
+  bool get isLight => preset == 'day' || preset == 'dawn';
+
+  _LiveMapLook._(this.preset)
+    : theme = TripMapTheme(
+        routeColor: _gold,
+        routeWidth: 5,
+        routeGlowWidth: 0,
+        outerRouteColor: preset == 'day' || preset == 'dawn'
+            ? const Color(0xE6FFFFFF)
+            : const Color(0xB3000000),
+        outerRouteWidth: 8,
+        showStartEndMarkers: false,
+        // Drawn as an upright marker instead; see _selfMarkerImage.
+        showLocationPuck: false,
+        basemapConfig: {
+          'lightPreset': preset,
+          'show3dObjects': true,
+          'showPointOfInterestLabels': true,
+        },
+      );
+
+  static _LiveMapLook forTime(DateTime now) {
+    final hour = now.hour;
+    final preset = hour >= 7 && hour < 17
+        ? 'day'
+        : hour >= 17 && hour < 19
+        ? 'dusk'
+        : hour >= 5 && hour < 7
+        ? 'dawn'
+        : 'night';
+    return _byPreset.putIfAbsent(preset, () => _LiveMapLook._(preset));
+  }
+}

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
@@ -104,5 +105,25 @@ void main() {
 
     expect(message, 'Drive Together is busy updating. Please try again.');
     expect(message, isNot(contains('{"error"')));
+  });
+
+  test('raw FirebaseException SDK text is never shown to the user', () {
+    // The exact shape reported from the live app: pasting an invite link
+    // into the friend-search field tripped a raw cloud_firestore SDK
+    // parsing error, which leaked straight to the UI before this fix.
+    final message = userFriendlyErrorMessage(
+      FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'unknown',
+        message:
+            'An error occurred while parsing query arguments, this is '
+            'most likely an error with this SDK.',
+      ),
+    );
+
+    expect(message, 'Something went wrong. Please try again.');
+    expect(message, isNot(contains('cloud_firestore')));
+    expect(message, isNot(contains('SDK')));
+    expect(message, isNot(contains('parsing query arguments')));
   });
 }

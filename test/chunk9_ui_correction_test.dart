@@ -6,12 +6,13 @@ import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
+
+import 'support/dashboard_trips.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +34,10 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         await tester.pumpWidget(
-          const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+          ProviderScope(
+            overrides: [withOneTrip, premiumUnlocked],
+            child: const MaterialApp(home: DashboardScreen()),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
@@ -56,14 +60,20 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         await tester.pumpWidget(
-          const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+          ProviderScope(
+            overrides: [withOneTrip, premiumUnlocked],
+            child: const MaterialApp(home: DashboardScreen()),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        // In idle state, TripMapView should NOT be rendered
-        expect(find.byType(TripMapView), findsNothing);
+        // In idle state there's no full-screen driving map; only the small
+        // Latest Drive route preview card.
         expect(find.byType(ActiveDriveView), findsNothing);
+        for (final map in find.byType(TripMapView).evaluate()) {
+          expect(map.size!.height, lessThan(844 / 2));
+        }
       },
     );
 
@@ -76,7 +86,9 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [withOneTrip, premiumUnlocked],
+        );
         addTearDown(container.dispose);
 
         await tester.pumpWidget(
@@ -125,32 +137,6 @@ void main() {
     );
 
     // ─────────────────────────────────────────────────────────────────────────
-    // TEST E: Active drive mode shows speed
-    // ─────────────────────────────────────────────────────────────────────────
-    testWidgets(
-      'TEST E: Active drive mode shows clean numeric speed without arcade gauges',
-      (tester) async {
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: LiveSpeedDisplay(
-                speedKmh: 52.0,
-                formattedSpeed: '52',
-                speedUnitLabel: 'km/h',
-                isRecording: true,
-              ),
-            ),
-          ),
-        );
-
-        expect(find.text('52'), findsOneWidget);
-        expect(find.text('KM/H'), findsOneWidget);
-        // Confirm no circular speedometer arc
-        expect(find.byType(CircularProgressIndicator), findsNothing);
-      },
-    );
-
-    // ─────────────────────────────────────────────────────────────────────────
     // TEST F: Active drive mode shows distance
     // ─────────────────────────────────────────────────────────────────────────
     testWidgets('TEST F: Active drive mode shows distance cleanly', (
@@ -162,6 +148,7 @@ void main() {
             body: TripTelemetryBar(
               formattedDistance: '8.4 km',
               formattedDuration: '12:30',
+              formattedSpeed: '57 km/h',
               formattedAvgSpeed: '41 km/h',
               formattedTopSpeed: '75 km/h',
               scoreValue: 94.0,
@@ -176,7 +163,7 @@ void main() {
       );
 
       expect(find.text('8.4 km'), findsOneWidget);
-      expect(find.text('DISTANCE'), findsOneWidget);
+      expect(find.text('Distance'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -191,6 +178,7 @@ void main() {
             body: TripTelemetryBar(
               formattedDistance: '8.4 km',
               formattedDuration: '12:30',
+              formattedSpeed: '57 km/h',
               formattedAvgSpeed: '41 km/h',
               formattedTopSpeed: '75 km/h',
               scoreValue: 94.0,
@@ -205,7 +193,7 @@ void main() {
       );
 
       expect(find.text('12:30'), findsOneWidget);
-      expect(find.text('DURATION'), findsOneWidget);
+      expect(find.text('Duration'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -217,7 +205,9 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [withOneTrip, premiumUnlocked],
+        );
         addTearDown(container.dispose);
 
         final testRouter = GoRouter(
@@ -304,13 +294,13 @@ void main() {
         ),
       );
 
-      expect(find.text('END TRIP'), findsOneWidget);
-      await tester.tap(find.text('END TRIP'));
+      expect(find.text('End Trip'), findsOneWidget);
+      await tester.tap(find.text('End Trip'));
       await tester.pumpAndSettle();
 
       expect(find.text('Finish Drive?'), findsOneWidget);
-      expect(find.text('END & SAVE DRIVE'), findsOneWidget);
-      expect(find.text('RESUME DRIVE'), findsOneWidget);
+      expect(find.text('End & Save Drive'), findsOneWidget);
+      expect(find.text('Resume Drive'), findsOneWidget);
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -322,7 +312,9 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [withOneTrip, premiumUnlocked],
+      );
       addTearDown(container.dispose);
 
       await tester.pumpWidget(
@@ -361,7 +353,9 @@ void main() {
     testWidgets(
       'TEST K: Map loading renders dark grid background without black empty screen',
       (tester) async {
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [withOneTrip, premiumUnlocked],
+        );
         addTearDown(container.dispose);
         container.read(tripRecordingProvider.notifier).state = container
             .read(tripRecordingProvider)
@@ -376,8 +370,9 @@ void main() {
         await tester.pump();
 
         // Telemetry and UI controls are immediately visible while map initializes
-        expect(find.text('END TRIP'), findsOneWidget);
-        expect(find.byType(LiveSpeedDisplay), findsOneWidget);
+        expect(find.text('End Trip'), findsOneWidget);
+        // No back button while a trip is running.
+        expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
         expect(find.byType(TripTelemetryBar), findsOneWidget);
       },
     );
@@ -393,15 +388,6 @@ void main() {
               children: [
                 // Simulating map error fallback canvas
                 Container(color: const Color(0xFF000000)),
-                const Positioned(
-                  top: 100,
-                  left: 16,
-                  child: LiveSpeedDisplay(
-                    speedKmh: 45.0,
-                    formattedSpeed: '45',
-                    speedUnitLabel: 'km/h',
-                  ),
-                ),
                 Positioned(
                   bottom: 20,
                   left: 16,
@@ -409,6 +395,7 @@ void main() {
                   child: TripTelemetryBar(
                     formattedDistance: '5.2 km',
                     formattedDuration: '08:15',
+                    formattedSpeed: '57 km/h',
                     formattedAvgSpeed: '38 km/h',
                     formattedTopSpeed: '60 km/h',
                     scoreValue: 92.0,
@@ -425,7 +412,6 @@ void main() {
         ),
       );
 
-      expect(find.text('45'), findsOneWidget);
       expect(find.text('5.2 km'), findsOneWidget);
       expect(find.text('08:15'), findsOneWidget);
     });
@@ -444,15 +430,6 @@ void main() {
           home: Scaffold(
             body: Stack(
               children: [
-                const Positioned(
-                  top: 40,
-                  left: 10,
-                  child: LiveSpeedDisplay(
-                    speedKmh: 65.0,
-                    formattedSpeed: '65',
-                    speedUnitLabel: 'km/h',
-                  ),
-                ),
                 Positioned(
                   bottom: 10,
                   left: 10,
@@ -463,6 +440,7 @@ void main() {
                       TripTelemetryBar(
                         formattedDistance: '3.4 km',
                         formattedDuration: '05:12',
+                        formattedSpeed: '57 km/h',
                         formattedAvgSpeed: '39 km/h',
                         formattedTopSpeed: '70 km/h',
                         scoreValue: 98.0,
@@ -489,8 +467,7 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('END TRIP'), findsOneWidget);
-      expect(find.text('65'), findsOneWidget);
+      expect(find.text('End Trip'), findsOneWidget);
 
       addTearDown(() {
         tester.view.resetPhysicalSize();
@@ -507,7 +484,9 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [withOneTrip, premiumUnlocked],
+        );
         addTearDown(container.dispose);
 
         await tester.pumpWidget(

@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trip_pulse_ai/core/analytics/models/trip_analytics.dart';
-import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_map_controls.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_complete_preview.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
@@ -32,35 +30,12 @@ void main() {
         ),
       );
 
-      expect(find.text('START DRIVE'), findsOneWidget);
+      expect(find.text('Start Drive'), findsOneWidget);
       expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
 
-      await tester.tap(find.text('START DRIVE'));
+      await tester.tap(find.text('Start Drive'));
       await tester.pump();
       expect(started, isTrue);
-    });
-
-    // ═════════════════════════════════════════════════════════════
-    // TEST B: Active state renders speed
-    // ═════════════════════════════════════════════════════════════
-    testWidgets('TEST B: Active state renders live speed prominently', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: LiveSpeedDisplay(
-              speedKmh: 72.4,
-              formattedSpeed: '72',
-              speedUnitLabel: 'km/h',
-              isRecording: true,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('72'), findsOneWidget);
-      expect(find.text('KM/H'), findsOneWidget);
     });
 
     // ═════════════════════════════════════════════════════════════
@@ -75,6 +50,7 @@ void main() {
               body: TripTelemetryBar(
                 formattedDistance: '12.4 km',
                 formattedDuration: '18:42',
+                formattedSpeed: '57 km/h',
                 formattedAvgSpeed: '42 km/h',
                 formattedTopSpeed: '85 km/h',
                 scoreValue: 95.0,
@@ -90,9 +66,13 @@ void main() {
 
         expect(find.text('12.4 km'), findsOneWidget);
         expect(find.text('18:42'), findsOneWidget);
-        expect(find.text('42 km/h'), findsOneWidget);
-        expect(find.text('DISTANCE'), findsOneWidget);
-        expect(find.text('DURATION'), findsOneWidget);
+        expect(
+          find.text('57 km/h'),
+          findsOneWidget,
+          reason: 'live speed is shown',
+        );
+        expect(find.text('Distance'), findsOneWidget);
+        expect(find.text('Duration'), findsOneWidget);
       },
     );
 
@@ -100,7 +80,7 @@ void main() {
     // TEST F: Map failure still shows telemetry
     // ═════════════════════════════════════════════════════════════
     testWidgets(
-      'TEST F: Map failure still leaves speed and telemetry bar fully visible',
+      'TEST F: Map failure still leaves the telemetry bar fully visible',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -109,15 +89,6 @@ void main() {
                 children: [
                   // Simulating blank/failed map canvas
                   Container(color: Colors.black),
-                  const Positioned(
-                    top: 100,
-                    left: 16,
-                    child: LiveSpeedDisplay(
-                      speedKmh: 45.0,
-                      formattedSpeed: '45',
-                      speedUnitLabel: 'km/h',
-                    ),
-                  ),
                   Positioned(
                     bottom: 20,
                     left: 16,
@@ -125,6 +96,7 @@ void main() {
                     child: TripTelemetryBar(
                       formattedDistance: '5.2 km',
                       formattedDuration: '08:15',
+                      formattedSpeed: '57 km/h',
                       formattedAvgSpeed: '38 km/h',
                       formattedTopSpeed: '60 km/h',
                       scoreValue: 92.0,
@@ -141,7 +113,6 @@ void main() {
           ),
         );
 
-        expect(find.text('45'), findsOneWidget);
         expect(find.text('5.2 km'), findsOneWidget);
         expect(find.text('08:15'), findsOneWidget);
       },
@@ -165,13 +136,13 @@ void main() {
           ),
         );
 
-        expect(find.text('END TRIP'), findsOneWidget);
-        await tester.tap(find.text('END TRIP'));
+        expect(find.text('End Trip'), findsOneWidget);
+        await tester.tap(find.text('End Trip'));
         await tester.pumpAndSettle();
 
         expect(find.text('Finish Drive?'), findsOneWidget);
-        expect(find.text('END & SAVE DRIVE'), findsOneWidget);
-        expect(find.text('RESUME DRIVE'), findsOneWidget);
+        expect(find.text('End & Save Drive'), findsOneWidget);
+        expect(find.text('Resume Drive'), findsOneWidget);
       },
     );
 
@@ -194,10 +165,10 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('END TRIP'));
+      await tester.tap(find.text('End Trip'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('END & SAVE DRIVE'));
+      await tester.tap(find.text('End & Save Drive'));
       await tester.pumpAndSettle();
 
       expect(endConfirmed, isTrue);
@@ -298,59 +269,6 @@ void main() {
     );
 
     // ═════════════════════════════════════════════════════════════
-    // TEST M: mph preference renders mph
-    // ═════════════════════════════════════════════════════════════
-    testWidgets('TEST M: mph unit preference formats speed as mph', (
-      tester,
-    ) async {
-      const unit = UnitState(system: UnitSystem.imperial);
-      final speedMph = unit
-          .speed(100.0)
-          .round()
-          .toString(); // 100 km/h ≈ 62 mph
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LiveSpeedDisplay(
-              speedKmh: 100.0,
-              formattedSpeed: speedMph,
-              speedUnitLabel: unit.speedLabel,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('62'), findsOneWidget);
-      expect(find.text('MPH'), findsOneWidget);
-    });
-
-    // ═════════════════════════════════════════════════════════════
-    // TEST N: km/h preference renders km/h
-    // ═════════════════════════════════════════════════════════════
-    testWidgets('TEST N: km/h unit preference formats speed as km/h', (
-      tester,
-    ) async {
-      const unit = UnitState(system: UnitSystem.metric);
-      final speedKmh = unit.speed(100.0).round().toString();
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LiveSpeedDisplay(
-              speedKmh: 100.0,
-              formattedSpeed: speedKmh,
-              speedUnitLabel: unit.speedLabel,
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('100'), findsOneWidget);
-      expect(find.text('KM/H'), findsOneWidget);
-    });
-
-    // ═════════════════════════════════════════════════════════════
     // TEST O: small-screen layout does not overflow
     // ═════════════════════════════════════════════════════════════
     testWidgets(
@@ -364,15 +282,6 @@ void main() {
             home: Scaffold(
               body: Stack(
                 children: [
-                  const Positioned(
-                    top: 40,
-                    left: 10,
-                    child: LiveSpeedDisplay(
-                      speedKmh: 65.0,
-                      formattedSpeed: '65',
-                      speedUnitLabel: 'km/h',
-                    ),
-                  ),
                   Positioned(
                     bottom: 10,
                     left: 10,
@@ -383,6 +292,7 @@ void main() {
                         TripTelemetryBar(
                           formattedDistance: '3.4 km',
                           formattedDuration: '05:12',
+                          formattedSpeed: '57 km/h',
                           formattedAvgSpeed: '39 km/h',
                           formattedTopSpeed: '70 km/h',
                           scoreValue: 98.0,
@@ -409,8 +319,7 @@ void main() {
 
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.text('START DRIVE'), findsOneWidget);
-        expect(find.text('65'), findsOneWidget);
+        expect(find.text('Start Drive'), findsOneWidget);
 
         addTearDown(() {
           tester.view.resetPhysicalSize();

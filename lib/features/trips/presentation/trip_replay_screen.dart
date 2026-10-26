@@ -16,6 +16,12 @@ import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puc
 import 'package:trip_pulse_ai/features/trip_replay/viewmodel/trip_replay_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
+// TEMPORARY — testing only. Lets 3D Route Replay be opened without a Pro
+// subscription while the app is still in production testing. Set back to
+// false before the paywall-removal decision is made / before any real
+// release build.
+const _kDevDisableTripReplayPaywall = true;
+
 @visibleForTesting
 List<MapCoordinate> replayRouteAtFrame(
   List<GpsPoint> route,
@@ -105,7 +111,9 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
   @override
   Widget build(BuildContext context) {
     final premium = ref.watch(premiumServiceProvider);
-    if (!premium.isLoading && !premium.hasFeature(PremiumFeature.tripReplay)) {
+    if (!_kDevDisableTripReplayPaywall &&
+        !premium.isLoading &&
+        !premium.hasFeature(PremiumFeature.tripReplay)) {
       return Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(

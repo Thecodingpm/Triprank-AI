@@ -74,9 +74,9 @@ void main() {
   }) {
     return ProviderScope(
       overrides: [
-        friendProfileDetailsProvider(details.profile.uid).overrideWith(
-          (ref) async => details,
-        ),
+        friendProfileDetailsProvider(
+          details.profile.uid,
+        ).overrideWith((ref) async => details),
         friendsProvider.overrideWith((ref) => Stream.value(friendsList)),
         activeDriveTogetherSessionProvider.overrideWithValue(activeMembership),
       ],
@@ -230,25 +230,24 @@ void main() {
       },
     );
 
-    testWidgets(
-      '12. Selected friend is correctly targeted in modal sheet',
-      (tester) async {
-        final details = createDetails(
-          friend: const FriendProfile(
-            uid: 'hamza-1',
-            displayName: 'Hamza',
-            avatarId: 'img3',
-          ),
-        );
-        await tester.pumpWidget(createSubject(details: details));
-        await tester.pumpAndSettle();
+    testWidgets('12. Selected friend is correctly targeted in modal sheet', (
+      tester,
+    ) async {
+      final details = createDetails(
+        friend: const FriendProfile(
+          uid: 'hamza-1',
+          displayName: 'Hamza',
+          avatarId: 'img3',
+        ),
+      );
+      await tester.pumpWidget(createSubject(details: details));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.text('DRIVE TOGETHER'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('DRIVE TOGETHER'));
+      await tester.pumpAndSettle();
 
-        expect(find.text('Drive Together with Hamza'), findsOneWidget);
-      },
-    );
+      expect(find.text('Drive Together with Hamza'), findsOneWidget);
+    });
 
     test('13. No duplicate session architecture created (domain audit)', () {
       final session = DriveTogetherSession(
@@ -263,34 +262,33 @@ void main() {
       expect(session.status, DriveTogetherStatus.lobby);
     });
 
-    testWidgets(
-      '14. Existing lobby routes correctly and shows VIEW LOBBY',
-      (tester) async {
-        final lobbySession = DriveTogetherSession(
-          id: 'lobby-1',
-          hostUserId: 'ahmad-me',
-          status: DriveTogetherStatus.lobby,
-          participantIds: const ['ahmad-me', 'ali-123'],
-          allowLateJoin: true,
-          createdAt: DateTime(2026, 10, 13),
-        );
-        final membership = DriveTogetherMembership(
-          session: lobbySession,
-          participant: const DriveTogetherParticipant(
-            userId: 'ahmad-me',
-            state: DriveTogetherParticipantState.ready,
-          ),
-        );
-        final details = createDetails(activeConvoyMembership: membership);
+    testWidgets('14. Existing lobby routes correctly and shows VIEW LOBBY', (
+      tester,
+    ) async {
+      final lobbySession = DriveTogetherSession(
+        id: 'lobby-1',
+        hostUserId: 'ahmad-me',
+        status: DriveTogetherStatus.lobby,
+        participantIds: const ['ahmad-me', 'ali-123'],
+        allowLateJoin: true,
+        createdAt: DateTime(2026, 10, 13),
+      );
+      final membership = DriveTogetherMembership(
+        session: lobbySession,
+        participant: const DriveTogetherParticipant(
+          userId: 'ahmad-me',
+          state: DriveTogetherParticipantState.ready,
+        ),
+      );
+      final details = createDetails(activeConvoyMembership: membership);
 
-        await tester.pumpWidget(
-          createSubject(details: details, activeMembership: membership),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        createSubject(details: details, activeMembership: membership),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('VIEW LOBBY'), findsOneWidget);
-      },
-    );
+      expect(find.text('VIEW LOBBY'), findsOneWidget);
+    });
 
     testWidgets(
       '15. Existing active session routes correctly and shows VIEW DRIVE',
@@ -348,17 +346,20 @@ void main() {
       expect(multiSession.participantIds.length, 3);
     });
 
-    test('18. Solo Dashboard Start Trip remains unaffected with null session', () {
-      final soloTrip = Trip(
-        id: 'solo-trip-1',
-        startTime: DateTime(2026, 10, 13, 10, 0),
-        status: TripStatus.completed,
-        route: const [],
-        events: const [],
-        driveTogetherSessionId: null,
-      );
-      expect(soloTrip.driveTogetherSessionId, isNull);
-    });
+    test(
+      '18. Solo Dashboard Start Trip remains unaffected with null session',
+      () {
+        final soloTrip = Trip(
+          id: 'solo-trip-1',
+          startTime: DateTime(2026, 10, 13, 10, 0),
+          status: TripStatus.completed,
+          route: const [],
+          events: const [],
+          driveTogetherSessionId: null,
+        );
+        expect(soloTrip.driveTogetherSessionId, isNull);
+      },
+    );
   });
 
   // ===========================================================================
@@ -427,9 +428,7 @@ void main() {
       expect(find.text('Block Driver'), findsOneWidget);
     });
 
-    testWidgets('25. Block driver dialog appears on block tap', (
-      tester,
-    ) async {
+    testWidgets('25. Block driver dialog appears on block tap', (tester) async {
       final details = createDetails();
       await tester.pumpWidget(createSubject(details: details));
       await tester.pumpAndSettle();
@@ -471,8 +470,9 @@ void main() {
         createdAt: DateTime(2026, 10, 13),
       );
       final list = [testCompletedSession, sessionOther];
-      final filtered =
-          list.where((s) => s.participantIds.contains('ali-123')).toList();
+      final filtered = list
+          .where((s) => s.participantIds.contains('ali-123'))
+          .toList();
 
       expect(filtered.length, 1);
       expect(filtered.first.id, 'shared-session-1');
@@ -512,50 +512,6 @@ void main() {
   // ===========================================================================
   // GROUP 5: CHALLENGE / 1V1 AUDIT (Tests 31–34)
   // ===========================================================================
-  group('5. Challenge / 1v1 Audit (Tests 31–34)', () {
-    testWidgets(
-      '31. Challenge button displays disabled state with (Coming Soon)',
-      (tester) async {
-        final details = createDetails();
-        await tester.pumpWidget(createSubject(details: details));
-        await tester.pumpAndSettle();
-
-        expect(find.text('CHALLENGE (1v1)'), findsOneWidget);
-      },
-    );
-
-    testWidgets('32. Tapping challenge explains room-code architecture modal', (
-      tester,
-    ) async {
-      final details = createDetails();
-      await tester.pumpWidget(createSubject(details: details));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('CHALLENGE (1v1)'));
-      await tester.tap(find.text('CHALLENGE (1v1)'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('1V1 DRIVER BATTLE'), findsOneWidget);
-      expect(find.text('COMING SOON'), findsOneWidget);
-      expect(find.text('GOT IT'), findsOneWidget);
-    });
-
-    testWidgets('33. Non-friend cannot see active challenge action', (
-      tester,
-    ) async {
-      final details = createDetails(isFriend: false);
-      await tester.pumpWidget(createSubject(details: details));
-      await tester.pumpAndSettle();
-
-      expect(find.text('CHALLENGE (1v1)'), findsNothing);
-    });
-
-    test('34. No speed-racing metric introduced in 1v1 audit', () {
-      const canonicalMetric = 'Driver Score / Safety Index';
-      expect(canonicalMetric, isNot(contains('Top Speed')));
-    });
-  });
-
   // ===========================================================================
   // GROUP 6: SOCIAL REGRESSION VERIFICATION (Tests 35–50)
   // ===========================================================================
@@ -603,9 +559,12 @@ void main() {
       expect(presence.speedKmh, 60.0);
     });
 
-    test('39. Friend removal/block interface is available in FriendService', () {
-      expect(FriendService, isNotNull);
-    });
+    test(
+      '39. Friend removal/block interface is available in FriendService',
+      () {
+        expect(FriendService, isNotNull);
+      },
+    );
 
     test('40. Drive Together creation accepts single target friend', () {
       final session = DriveTogetherSession(

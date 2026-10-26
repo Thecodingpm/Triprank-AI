@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-/// TripRank's shared blue location dot and forward bearing cone.
+/// TripRank's shared graphite location dot and forward bearing cone.
 ///
 /// The same visual is used across Friends and Active Drive so the user's
 /// position and direction have one consistent map identity.
@@ -60,10 +60,10 @@ class AutomotiveLocationPuckPainter extends CustomPainter {
           center,
           outerRadius,
           const [
-            Color(0x75007AFF),
-            Color(0x45007AFF),
-            Color(0x18007AFF),
-            Color(0x00007AFF),
+            Color(0x75D9DEE5),
+            Color(0x45D9DEE5),
+            Color(0x18D9DEE5),
+            Color(0x00D9DEE5),
           ],
           const [0.0, 0.40, 0.75, 1.0],
         )
@@ -86,7 +86,7 @@ class AutomotiveLocationPuckPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           center,
           outerRadius * 0.75,
-          const [Color(0x550091FF), Color(0x250091FF), Color(0x000091FF)],
+          const [Color(0x55EEF1F5), Color(0x25EEF1F5), Color(0x00EEF1F5)],
           const [0.0, 0.50, 1.0],
         )
         ..style = PaintingStyle.fill
@@ -111,7 +111,7 @@ class AutomotiveLocationPuckPainter extends CustomPainter {
       center,
       11,
       Paint()
-        ..color = const Color(0x40007AFF)
+        ..color = const Color(0x40C9CED6)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
     canvas.drawCircle(
@@ -129,7 +129,7 @@ class AutomotiveLocationPuckPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           const Offset(46.8, 46.8),
           6,
-          const [Color(0xFF2997FF), Color(0xFF007AFF), Color(0xFF0056D2)],
+          const [Color(0xFF6B7078), Color(0xFF3A3D43), Color(0xFF1E2024)],
           const [0.0, 0.65, 1.0],
         ),
     );

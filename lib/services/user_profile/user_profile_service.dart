@@ -4,6 +4,7 @@ import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_v
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -410,6 +411,30 @@ class UserProfileService {
         }, SetOptions(merge: true));
       } catch (_) {}
     }
+  }
+
+  /// Upload a user-selected profile image and mirror its URL anywhere the
+  /// public avatar is read. The fixed per-user path replaces the previous
+  /// image without creating abandoned uploads.
+  Future<String> saveCustomAvatar(File image) async {
+    final uid = await ensureAuthenticated();
+    final extension = image.path.toLowerCase().split('.').last;
+    final contentType = switch (extension) {
+      'png' => 'image/png',
+      'heic' || 'heif' => 'image/heic',
+      _ => 'image/jpeg',
+    };
+    final reference = FirebaseStorage.instance.ref('users/$uid/profile/avatar');
+    await reference.putFile(
+      image,
+      SettableMetadata(
+        contentType: contentType,
+        cacheControl: 'public,max-age=3600',
+      ),
+    );
+    final url = await reference.getDownloadURL();
+    await saveAvatarId(url);
+    return url;
   }
 
   /// Get the selected avatar ID (null if none selected).

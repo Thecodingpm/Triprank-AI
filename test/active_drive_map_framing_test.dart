@@ -7,7 +7,6 @@ import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/end_drive_control.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_map_controls.dart';
-import 'package:trip_pulse_ai/features/live_drive/presentation/components/live_speed_display.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/components/trip_telemetry_bar.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/vehicle_motion_config.dart';
 
@@ -67,20 +66,14 @@ void main() {
 
         final icon = tester.widget<Icon>(find.byIcon(Icons.near_me_rounded));
         expect(icon.size, 20.0);
-        // The compass is a painted dial (N/E/S/W drawn on a canvas), not text.
+        // The compass is painted on a canvas, not text.
         expect(find.byType(LiveCompass), findsOneWidget);
-
-        final buttonContainer = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byType(LiveMapControls),
-                matching: find.byType(Container),
-              )
-              .first,
+        // Compass sits above the recenter button, both 44pt circles.
+        expect(
+          tester.getCenter(find.byType(LiveCompass)).dy,
+          lessThan(tester.getCenter(find.byIcon(Icons.near_me_rounded)).dy),
         );
-        final constraints = buttonContainer.constraints;
-        expect(constraints?.maxWidth, 44.0);
-        expect(constraints?.maxHeight, 44.0);
+        expect(tester.getSize(find.byType(LiveCompass)), const Size(44, 44));
 
         await tester.tap(find.byIcon(Icons.near_me_rounded));
         await tester.tap(find.byType(LiveCompass));
@@ -90,30 +83,7 @@ void main() {
     );
 
     testWidgets(
-      'LiveSpeedDisplay is slightly smaller with 40pt font and aligned',
-      (tester) async {
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: LiveSpeedDisplay(
-                speedKmh: 65.0,
-                formattedSpeed: '65',
-                speedUnitLabel: 'km/h',
-              ),
-            ),
-          ),
-        );
-
-        final speedText = tester.widget<Text>(find.text('65'));
-        expect(speedText.style?.fontSize, 40.0);
-
-        final unitText = tester.widget<Text>(find.text('KM/H'));
-        expect(unitText.style?.fontSize, 9.0);
-      },
-    );
-
-    testWidgets(
-      'EndDriveControl active state has shorter height (42pt) and less dominant styling',
+      'EndDriveControl active state is a full-width 56pt End Trip pill',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -135,15 +105,15 @@ void main() {
               )
               .first,
         );
-        expect(sizedBox.height, 42.0);
+        expect(sizedBox.height, 56.0);
 
-        final buttonText = tester.widget<Text>(find.text('END TRIP'));
-        expect(buttonText.style?.fontSize, 12.0);
+        final buttonText = tester.widget<Text>(find.text('End Trip'));
+        expect(buttonText.style?.fontSize, 18.0);
       },
     );
 
     testWidgets(
-      'TripTelemetryBar primary row is compact with refined padding and font',
+      'TripTelemetryBar shows labelled stats with icons and an expand handle',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -151,6 +121,7 @@ void main() {
               body: TripTelemetryBar(
                 formattedDistance: '12.4 km',
                 formattedDuration: '14:22',
+                formattedSpeed: '57 km/h',
                 formattedAvgSpeed: '48 km/h',
                 formattedTopSpeed: '82 km/h',
                 scoreValue: 92.0,
@@ -166,20 +137,107 @@ void main() {
           ),
         );
 
-        expect(find.text('DISTANCE'), findsOneWidget);
+        expect(find.text('Distance'), findsOneWidget);
         expect(find.text('12.4 km'), findsOneWidget);
-        expect(find.text('DURATION'), findsOneWidget);
+        expect(find.text('Duration'), findsOneWidget);
         expect(find.text('14:22'), findsOneWidget);
-        expect(find.text('AVG SPEED'), findsOneWidget);
-        expect(find.text('48 km/h'), findsOneWidget);
+        expect(find.text('Speed'), findsOneWidget);
+        expect(find.text('57 km/h'), findsOneWidget);
+        // Average and top speed live behind the handle.
+        expect(find.text('Avg speed'), findsNothing);
 
-        final distLabel = tester.widget<Text>(find.text('DISTANCE'));
-        expect(distLabel.style?.fontSize, 8.0);
+        expect(find.byIcon(Icons.route_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.speed_rounded), findsOneWidget);
+        expect(find.bySemanticsLabel('Expand telemetry'), findsOneWidget);
 
         final distValue = tester.widget<Text>(find.text('12.4 km'));
-        expect(distValue.style?.fontSize, 14.0);
+        expect(distValue.style?.fontSize, 19.0);
       },
     );
+
+    testWidgets('TripTelemetryBar expanded shows average and top speed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripTelemetryBar(
+              formattedDistance: '12.4 km',
+              formattedDuration: '14:22',
+              formattedSpeed: '57 km/h',
+              formattedAvgSpeed: '48 km/h',
+              formattedTopSpeed: '82 km/h',
+              scoreValue: 92.0,
+              scoreGrade: 'A',
+              longitudinalG: 0.1,
+              lateralG: 0.05,
+              isExpanded: true,
+              onToggleExpand: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Avg speed'), findsOneWidget);
+      expect(find.text('48 km/h'), findsOneWidget);
+      expect(find.text('Top speed'), findsOneWidget);
+      expect(find.text('82 km/h'), findsOneWidget);
+      expect(find.bySemanticsLabel('Collapse telemetry'), findsOneWidget);
+    });
+
+    testWidgets('TripTelemetryBar handle drags open and closed smoothly', (
+      tester,
+    ) async {
+      var expanded = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: StatefulBuilder(
+                builder: (context, setState) => TripTelemetryBar(
+                  formattedDistance: '1 km',
+                  formattedDuration: '01:00',
+                  formattedSpeed: '50 km/h',
+                  formattedAvgSpeed: '40 km/h',
+                  formattedTopSpeed: '70 km/h',
+                  scoreValue: 90,
+                  scoreGrade: 'A',
+                  longitudinalG: 0,
+                  lateralG: 0,
+                  isExpanded: expanded,
+                  onToggleExpand: () => setState(() => expanded = !expanded),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final handle = find.bySemanticsLabel(RegExp('telemetry'));
+
+      // Mid-drag the extra row is partly revealed, following the finger.
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await gesture.moveBy(const Offset(0, -30));
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump();
+      expect(find.text('Avg speed'), findsOneWidget);
+      expect(expanded, isFalse, reason: 'nothing commits until release');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(expanded, isTrue);
+      expect(find.text('Top speed'), findsOneWidget);
+
+      // A short drag back down (not a third of the way) springs back open.
+      await tester.drag(handle, const Offset(0, 30));
+      await tester.pumpAndSettle();
+      expect(expanded, isTrue);
+
+      await tester.drag(handle, const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(expanded, isFalse);
+      expect(find.text('Avg speed'), findsNothing);
+    });
 
     testWidgets(
       'LiveDriveScreen dynamic map framing maintains clearance above bottom controls and updates on expand',
@@ -202,9 +260,9 @@ void main() {
         final mapWidget = tester.widget<TripMapView>(mapFinder);
         expect(mapWidget.viewportPadding.bottom, greaterThan(0.0));
 
-        // Verify that controlsRowTop places LiveSpeedDisplay and LiveMapControls neatly below top bar
-        final speedBox = tester.getTopLeft(find.byType(LiveSpeedDisplay));
-        expect(speedBox.dy, inInclusiveRange(76.0, 105.0));
+        // Nothing on the left: no speed box, and no back button while idle
+        // only appears when no trip is running (this screen starts idle).
+        expect(find.textContaining('KM/H'), findsNothing);
 
         final controlsBox = tester.getTopRight(find.byType(LiveMapControls));
         expect(controlsBox.dy, inInclusiveRange(76.0, 105.0));

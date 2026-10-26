@@ -286,7 +286,6 @@ void main() {
               body: SingleChildScrollView(
                 child: DashboardOverview(
                   startKey: GlobalKey(),
-                  battleKey: GlobalKey(),
                   onStartTrip: () {},
                 ),
               ),
@@ -350,7 +349,6 @@ void main() {
                   body: SingleChildScrollView(
                     child: DashboardOverview(
                       startKey: GlobalKey(),
-                      battleKey: GlobalKey(),
                       onStartTrip: () {},
                     ),
                   ),

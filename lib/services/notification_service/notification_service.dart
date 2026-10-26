@@ -22,7 +22,6 @@ class NotificationService {
   FirebaseFirestore get _firestore => FirebaseFirestore.instance;
   FirebaseAuth get _auth => FirebaseAuth.instance;
 
-  static const String channelLiveRaces = 'live_races_channel';
   static const String channelTripUpdates = 'trip_updates';
   static const String channelAchievements = 'achievements';
   static const String channelLeaderboard = 'leaderboard_channel';
@@ -67,18 +66,6 @@ class NotificationService {
           >();
 
       if (androidPlugin != null) {
-        await androidPlugin.createNotificationChannel(
-          const AndroidNotificationChannel(
-            channelLiveRaces,
-            'Live Sprint Battles',
-            description:
-                'Instant alerts when a live 1v1 sprint challenge is created',
-            importance: Importance.max,
-            enableVibration: true,
-            playSound: true,
-          ),
-        );
-
         await androidPlugin.createNotificationChannel(
           const AndroidNotificationChannel(
             channelTripUpdates,
@@ -181,7 +168,6 @@ class NotificationService {
     try {
       // Auto-subscribe to global topics for announcements & match alerts
       await _fcm.subscribeToTopic('all_drivers');
-      await _fcm.subscribeToTopic('live_races');
       await _fcm.subscribeToTopic('leaderboard_alerts');
 
       final token = await _fcm.getToken();
@@ -199,8 +185,8 @@ class NotificationService {
             id: message.hashCode,
             title: notification.title ?? 'TripRank AI',
             body: notification.body ?? '',
-            channel: channelLiveRaces,
-            channelName: 'Live Sprint Battles',
+            channel: channelTripUpdates,
+            channelName: 'Trip Updates',
           );
         }
       });
@@ -237,25 +223,6 @@ class NotificationService {
   }
 
   // ─── High-Retention Trigger Methods ──────────────────────────────────────
-
-  /// 🏎️ Live 1v1 Race challenge notification
-  Future<void> showLiveRaceInvitation({
-    required String hostName,
-    required String roomCode,
-    required double distanceMeters,
-  }) async {
-    final distStr = distanceMeters == 400
-        ? '400m Drag'
-        : (distanceMeters == 1000 ? '1km Sprint' : 'Open Cruise');
-
-    await _show(
-      id: roomCode.hashCode,
-      title: '🏎️ Live 1v1 Sprint Challenge!',
-      body: '$hostName started a $distStr! Room #$roomCode — Tap to race.',
-      channel: channelLiveRaces,
-      channelName: 'Live Sprint Battles',
-    );
-  }
 
   /// 🚗 Post-drive summary
   Future<void> showTripCompleted({

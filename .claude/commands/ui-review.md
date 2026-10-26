@@ -1,0 +1,1 @@
+Use `frontend-design`, `flutter-project`, and `code-review` as relevant. Review the current UI change against the existing design system, responsive states, accessibility, loading/error/empty states, and regression risk. Do not redesign unrelated screens.

@@ -16,85 +16,7 @@ function validTrip(trip) {
     return trip.distanceMeters / trip.durationSeconds * 3.6 <= 350;
   } catch (_) { return false; }
 }
-function winner(a, b) {
-  if (a.driverScore !== b.driverScore) return a.driverScore > b.driverScore ? a.userId : b.userId;
-  if (a.smoothness !== b.smoothness) return a.smoothness > b.smoothness ? a.userId : b.userId;
-  return null;
-}
-function participantKey(session, uid) {
-  if (session.host.userId === uid) return 'host';
-  if (session.opponent?.userId === uid) return 'opponent';
-  throw new Error('You are not a participant in this room');
-}
-function driver(uid, profile) {
-  return {userId: uid, displayName: profile.displayName || 'Driver', avatarId: profile.avatarId || null,
-    isReady: false, currentSpeedKmh: 0, distanceMeters: 0, currentScore: 100,
-    latitude: null, longitude: null, isFinished: false, finishTimeMs: null};
-}
-function liveUpdate(session, uid, action, input, now) {
-  const key = participantKey(session, uid);
-  const otherKey = key === 'host' ? 'opponent' : 'host';
-  const updates = {};
-  const own = {...session[key]};
-  const other = session[otherKey];
-  if (action === 'ready') {
-    if (!['waiting', 'bothReady', 'countdown'].includes(session.status)) throw new Error('Room is not a lobby');
-    own.isReady = input.isReady === true;
-    updates[key] = own;
-    if (own.isReady && other?.isReady) {
-      updates.status = 'countdown'; updates.countdownStartTime = new Date(now + 4000).toISOString();
-    } else {
-      updates.status = other ? 'bothReady' : 'waiting'; updates.countdownStartTime = null;
-    }
-  } else if (action === 'telemetry') {
-    const start = Date.parse(session.countdownStartTime);
-    if (!['countdown', 'active'].includes(session.status) || !Number.isFinite(start) || now < start) throw new Error('Room is not active');
-    const distance = number(input.distance, 0, 2000000);
-    const elapsed = (now - start) / 1000;
-    if (distance < own.distanceMeters || distance > elapsed * (350 / 3.6) + 50) throw new Error('Invalid distance');
-    own.currentSpeedKmh = number(input.speed, 0, 350);
-    own.distanceMeters = distance;
-    own.currentScore = number(input.score, 0, 100);
-    if (input.lat != null) own.latitude = number(input.lat, -90, 90);
-    if (input.lng != null) own.longitude = number(input.lng, -180, 180);
-    updates[key] = own; updates.status = 'active';
-    // Bot progress comes from the server clock, never from a host-submitted opponent packet.
-    if (key === 'host' && session.opponent?.userId.startsWith('ai_bot_')) {
-      updates.opponent = {...session.opponent, currentSpeedKmh: 55, distanceMeters: elapsed * 55 / 3.6};
-      if (session.targetDistanceMeters > 0 && updates.opponent.distanceMeters >= session.targetDistanceMeters) {
-        updates.opponent.isFinished = true;
-        updates.opponent.finishTimeMs = Math.round(session.targetDistanceMeters / (55 / 3.6) * 1000);
-        updates.winnerId = session.opponent.userId;
-        updates.status = 'completed'; updates.completedAt = new Date(now).toISOString();
-      }
-    }
-  } else if (action === 'finish' || action === 'forfeit') {
-    if (!['active', 'countdown'].includes(session.status)) throw new Error('Room is not active');
-    if (action === 'finish' && (session.targetDistanceMeters <= 0 || own.distanceMeters < session.targetDistanceMeters)) {
-      throw new Error('Target distance has not been reached');
-    }
-    const start = Date.parse(session.countdownStartTime);
-    if (action === 'finish' && (!Number.isFinite(start) || now < start)) throw new Error('Race has not started');
-    own.isFinished = true;
-    own.finishTimeMs = Number.isFinite(start) ? Math.max(0, now - start) : null;
-    updates[key] = own;
-    updates.winnerId = action === 'finish' ? uid : other?.userId || null;
-    updates.status = 'completed'; updates.completedAt = new Date(now).toISOString();
-  } else if (action === 'cancel') {
-    if (key !== 'host' || !['waiting', 'bothReady', 'countdown'].includes(session.status)) throw new Error('Only the host can cancel a lobby');
-    updates.status = 'cancelled';
-  } else if (action === 'rematch') {
-    if (key !== 'host' || session.status !== 'completed') throw new Error('Only the host can restart a completed room');
-    // Each real participant must consent to the new countdown.
-    for (const name of ['host', 'opponent']) {
-      if (session[name]) updates[name] = {...driver(session[name].userId, session[name]),
-        isReady: name === 'opponent' && session[name].userId.startsWith('ai_bot_')};
-    }
-    updates.status = 'bothReady'; updates.winnerId = null; updates.completedAt = null; updates.countdownStartTime = null;
-  } else { throw new Error('Unknown room action'); }
-  return updates;
-}
-module.exports = {number, validTrip, winner, driver, participantKey, liveUpdate};
+module.exports = {number, validTrip};
 
 // Independent server summary of V2 route samples. Submitted score/totals are ignored.
 function summarizeRoute(payload) {
@@ -147,3 +69,46 @@ function storeAccess(subscriber, now) {
   return {active:expiry>now,lifetime:false,expiresAt:expiry};
 }
 module.exports.storeAccess=storeAccess;
+
+// ── Creator referral codes ──────────────────────────────────────────────
+// Letters/numbers only (no dashes, unlike promo codes), case-insensitive on
+// input, stored uppercase.
+function creatorCode(value) {
+  if (typeof value !== 'string') throw new Error('Invalid code');
+  const normalized = value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,15}$/.test(normalized)) throw new Error('Invalid code');
+  return normalized;
+}
+module.exports.creatorCode=creatorCode;
+
+// Whether a RevenueCat webhook event represents a real (non-trial) payment
+// against the 'pro' entitlement with a non-zero price — the only kind of
+// event that can ever create a commission. Whether it's the user's FIRST
+// such event is checked against Firestore state by the caller (a read this
+// pure function can't do), not here.
+function isPaidEntitlementEvent(event) {
+  if (!event?.entitlement_ids?.includes('pro')) return false;
+  if (event.period_type === 'TRIAL') return false;
+  const price = Number(event.price);
+  return ['INITIAL_PURCHASE', 'RENEWAL'].includes(event.type) && Number.isFinite(price) && price > 0;
+}
+module.exports.isPaidEntitlementEvent=isPaidEntitlementEvent;
+
+function isRefundEvent(event) {
+  return event?.type === 'REFUND' && Boolean(event?.entitlement_ids?.includes('pro'));
+}
+module.exports.isRefundEvent=isRefundEvent;
+
+// 25% of the user's first paid payment, rounded to the cent.
+function referralCommissionUsd(pricePaidUsd) {
+  return Math.round(number(pricePaidUsd, 0.01, 100000) * 25) / 100;
+}
+module.exports.referralCommissionUsd=referralCommissionUsd;
+
+// $25 one-time bonus the moment a creator's paidUserCount reaches 20 —
+// callers pass the count *after* incrementing so this only fires once, on
+// the exact transition from 19 to 20.
+function crossedPaidUserBonusThreshold(paidUserCountAfter) {
+  return paidUserCountAfter === 20;
+}
+module.exports.crossedPaidUserBonusThreshold=crossedPaidUserBonusThreshold;

@@ -98,11 +98,11 @@
       ]
     },
     {
-      "collectionGroup": "driver_battles",
+      "collectionGroup": "payouts",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "participants", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        { "fieldPath": "creatorId", "order": "ASCENDING" },
+        { "fieldPath": "paidAt", "order": "DESCENDING" }
       ]
     }
   ],

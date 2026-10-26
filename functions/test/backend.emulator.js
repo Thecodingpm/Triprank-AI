@@ -27,27 +27,6 @@ test('same user cannot replay a reusable promo; expired and anonymous redemption
   await assert.rejects(()=>backend.redeemPromo.run(request('guest-promo',{code:'MULTI7'},'anonymous')));
   await assert.rejects(()=>backend.redeemPromo.run({data:{code:'MULTI7'}}));
 });
-test('joining lobby is atomic, excludes host, and does not accept spoofed identity fields',async()=>{
-  const room=await backend.liveBattle.run(request('live-host',{action:'create',targetDistanceMeters:1000,isPrivate:true}));
-  await assert.rejects(()=>backend.liveBattle.run(request('live-host',{action:'join',code:room.code})));
-  const results=await Promise.allSettled(['live-a','live-b'].map(uid=>backend.liveBattle.run(request(uid,{action:'join',code:room.code,opponent:{userId:'spoof'}}))));
-  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
-  const session=(await db.doc(`live_battles/${room.id}`).get()).data();
-  assert.ok(['live-a','live-b'].includes(session.opponent.userId));
-  assert.equal(session.isPrivate,true);
-  await assert.rejects(()=>backend.liveBattle.run(request('outsider',{action:'cancel',battleId:room.id})));
-});
-test('driver challenge uses server summaries instead of caller-supplied scores',async()=>{
-  const t={status:'completed',startTime:Date.now(),durationSeconds:60,distanceMeters:1000,topSpeedKmh:60,averageSpeedKmh:60,score:80,smoothness:85,harshBrakingCount:0,harshAccelCount:0};
-  await db.doc('premium_grants/challenge-a').set({expiresAt:Timestamp.fromMillis(Date.now()+86400000)});
-  await db.doc('verified_trips/challenge-a/trips/a').set(t);
-  await db.doc('verified_trips/challenge-b/trips/b').set({...t,score:90});
-  const battle=await backend.driverBattle.run(request('challenge-a',{action:'create',creator:{driverScore:100}}));
-  assert.equal(battle.creator.driverScore,80);
-  const result=await backend.driverBattle.run(request('challenge-b',{action:'join',code:battle.code,winnerId:'challenge-a',opponent:{driverScore:0}}));
-  assert.equal(result.winnerId,'challenge-b');
-  await assert.rejects(()=>backend.driverBattle.run(request('challenge-c',{action:'join',code:battle.code})));
-});
 test('legacy client premium flags never create a server-owned grant',async()=>{
   await db.doc('users/legacy-premium').set({isPremium:true,subscriptionExpiresAt:Timestamp.fromMillis(Date.now()+86400000)});
   assert.equal((await db.doc('premium_grants/legacy-premium').get()).exists,false);
@@ -80,17 +59,6 @@ test('friend requests require the receiver and create a symmetric friendship', a
   await backend.friends.run(request('request-a',{action:'remove',targetUid:'request-b'}));
   assert.equal((await db.doc('users/request-a/friends/request-b').get()).exists,false);
   assert.equal((await db.doc('users/request-b/friends/request-a').get()).exists,false);
-});
-
-test('free and expired grant accounts cannot create a Pro driver battle', async()=> {
-  const original = global.fetch;
-  global.fetch = async () => ({ok:true,json:async()=>({request_date_ms:Date.now(),subscriber:{entitlements:{}}})});
-  try {
-    await db.doc('users/free-battle').set({isPremium:true});
-    await db.doc('premium_grants/free-battle').set({expiresAt:Timestamp.fromMillis(1)});
-    await assert.rejects(()=>backend.driverBattle.run(request('free-battle',{action:'create'})), /Pro is required/);
-    assert.equal((await db.doc('store_access/free-battle').get()).data().active,false);
-  } finally { global.fetch=original; }
 });
 
 async function seedDriveUsers(prefix, suffixes) {

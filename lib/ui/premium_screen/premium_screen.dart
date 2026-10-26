@@ -12,6 +12,10 @@ import 'package:trip_pulse_ai/ui/premium_screen/subscription_setup_view.dart';
 import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+// Lets the first-time/onboarding paywall be closed without subscribing.
+// Must stay false in any real release build — this is the hard-paywall gate.
+const _kDevAllowDismissOnboardingPaywall = false;
+
 // ─── Amber gold accent ───────────────────────────────────────────────────────
 const _kAmber = Color(0xFFFFB800);
 const _kAmberDim = Color(0x33FFB800);
@@ -148,25 +152,62 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
           iconColor: const Color(0xFFFF4757),
         );
       }
+      if (next.status == RCStatus.pending && prev.status != RCStatus.pending) {
+        showAppToast(
+          context,
+          message:
+              next.errorMessage ??
+              'Your payment is processing — Pro unlocks automatically once it clears.',
+          icon: Icons.hourglass_top_rounded,
+          iconColor: const Color(0xFFFFB800),
+        );
+      }
     });
 
+    // A hard-gated (fromOnboarding) screen must never let close/back hand
+    // out dashboard access on its own — it may only leave once the account
+    // is verifiably premium. Closing while status is still loading/errored
+    // (e.g. spamming back right after the paywall appears, or forcing an
+    // error via airplane mode) must NOT be a free pass.
+    final isVerifiedPremium = premium.isPremium || rc.isPremium;
     void handleClose() {
-      if (widget.fromOnboarding || !context.canPop()) {
+      if (widget.fromOnboarding && !_kDevAllowDismissOnboardingPaywall) {
+        if (isVerifiedPremium) context.go('/');
+        return;
+      }
+      if (!context.canPop()) {
         context.go('/');
       } else {
         context.pop();
       }
     }
 
+    final hideCloseWhileFromOnboarding =
+        widget.fromOnboarding && !_kDevAllowDismissOnboardingPaywall;
+
     if (premium.isPremium) return SubscriptionSetupView(onClose: handleClose);
     if (rc.status == RCStatus.loading) {
-      return SubscriptionSetupView(onClose: handleClose);
+      return SubscriptionSetupView(
+        onClose: hideCloseWhileFromOnboarding ? null : handleClose,
+      );
     }
     if (rc.status == RCStatus.error) {
       return SubscriptionSetupView(
-        onClose: handleClose,
+        onClose: hideCloseWhileFromOnboarding ? null : handleClose,
         onRetry: () =>
             ref.read(revenueCatServiceProvider.notifier).retryAccessCheck(),
+      );
+    }
+    if (rc.status == RCStatus.pending) {
+      // No retry button here on purpose — retrying a pending purchase just
+      // creates another pending charge. Access arrives automatically once
+      // the payment clears (see RevenueCatService's customer-info listener).
+      return SubscriptionSetupView(
+        onClose: hideCloseWhileFromOnboarding ? null : handleClose,
+        title: 'Payment processing',
+        subtitle:
+            rc.errorMessage ??
+            'Your payment is being verified. Pro unlocks automatically once it clears — usually within a few minutes.',
       );
     }
     if (rc.isPremium) {
@@ -175,7 +216,12 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
     }
     if (!rc.isPremium) {
       return EnroadPaywallView(
-        allowDismiss: true,
+        // Match the onboarding entry point: the first-time offer is a hard
+        // paywall (no dismiss), every other entry (feature upsells, etc.)
+        // stays dismissible. Temporarily forced dismissible for dev testing
+        // via _kDevAllowDismissOnboardingPaywall above.
+        allowDismiss:
+            !widget.fromOnboarding || _kDevAllowDismissOnboardingPaywall,
         hero: _paywallHero,
         onClose: handleClose,
       );

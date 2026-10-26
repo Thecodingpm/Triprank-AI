@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 import '../domain/map_config.dart';
@@ -22,6 +23,26 @@ class TripMapView extends StatefulWidget {
   final MapProviderType? provider;
   final MapConfig? config;
   final List<MapCoordinate> route;
+
+  /// Per-point speed (km/h), one entry per [route] point. Used only when
+  /// [theme] sets `speedColorBands` and the Mapbox provider is active;
+  /// ignored otherwise.
+  final List<double>? routeSpeedsKmh;
+
+  /// Per-point route colors (one per [route] point), e.g. from
+  /// `RouteVisualization.pointColors`; takes precedence over speed coloring.
+  final List<Color>? routePointColors;
+
+  /// Overrides the configured Mapbox style for this map only.
+  final String? styleUri;
+
+  /// When set, the vehicle is drawn as an upright native marker with this
+  /// image at the same smoothed position the camera follows, instead of
+  /// the SDK puck (which lies flat and squashes on a tilted map).
+  final Uint8List? selfMarkerImage;
+
+  /// Screen-relative rotation (degrees) for [selfMarkerImage].
+  final ValueListenable<double>? selfMarkerRotation;
   final MapVehicleState? vehicleState;
   final MapCameraMode cameraMode;
   final TripMapTheme theme;
@@ -33,6 +54,7 @@ class TripMapView extends StatefulWidget {
   final double initialZoom;
   final EdgeInsets viewportPadding;
   final List<MapCustomMarker> customMarkers;
+  final List<NativeMapMarker> nativeMarkers;
   final Widget Function(BuildContext context, MapVehicleState vehicle)?
   vehicleBuilder;
   final bool smoothVehicleMotion;
@@ -43,6 +65,11 @@ class TripMapView extends StatefulWidget {
     this.provider,
     this.config,
     this.route = const [],
+    this.routeSpeedsKmh,
+    this.routePointColors,
+    this.styleUri,
+    this.selfMarkerImage,
+    this.selfMarkerRotation,
     this.vehicleState,
     this.cameraMode = MapCameraMode.free,
     this.theme = TripMapTheme.automotiveDark,
@@ -54,6 +81,7 @@ class TripMapView extends StatefulWidget {
     this.initialZoom = 16.0,
     this.viewportPadding = EdgeInsets.zero,
     this.customMarkers = const [],
+    this.nativeMarkers = const [],
     this.vehicleBuilder,
     this.smoothVehicleMotion = false,
     this.useNativeLocationPuck = false,
@@ -93,7 +121,11 @@ class _TripMapViewState extends State<TripMapView>
 
     _setupAdapters();
     if (widget.route.isNotEmpty) {
-      _activeController?.setRoute(widget.route);
+      _activeController?.setRoute(
+        widget.route,
+        speedsKmh: widget.routeSpeedsKmh,
+        pointColors: widget.routePointColors,
+      );
     }
     if (widget.vehicleState != null) {
       _activeController?.setVehiclePosition(widget.vehicleState!);
@@ -208,7 +240,11 @@ class _TripMapViewState extends State<TripMapView>
                   _mapboxAdapter?.setVehiclePosition(_displayVehicle!);
                 }
                 if (_displayRoute.isNotEmpty) {
-                  _mapboxAdapter?.setRoute(_displayRoute);
+                  _mapboxAdapter?.setRoute(
+                    _displayRoute,
+                    speedsKmh: widget.routeSpeedsKmh,
+                    pointColors: widget.routePointColors,
+                  );
                 }
                 widget.onMapReady?.call(_mapboxAdapter!);
               }
@@ -279,12 +315,18 @@ class _TripMapViewState extends State<TripMapView>
 
     final routeChanged =
         widget.route.length != oldWidget.route.length ||
+        widget.routeSpeedsKmh != oldWidget.routeSpeedsKmh ||
+        widget.routePointColors != oldWidget.routePointColors ||
         (widget.route.isNotEmpty &&
             oldWidget.route.isNotEmpty &&
             widget.route.last != oldWidget.route.last);
 
     if (routeChanged && !widget.smoothVehicleMotion) {
-      _activeController?.setRoute(widget.route);
+      _activeController?.setRoute(
+        widget.route,
+        speedsKmh: widget.routeSpeedsKmh,
+        pointColors: widget.routePointColors,
+      );
     }
     if (widget.vehicleState != oldWidget.vehicleState &&
         widget.vehicleState != null) {
@@ -310,6 +352,8 @@ class _TripMapViewState extends State<TripMapView>
       return MapboxTripMapView(
         adapter: _mapboxAdapter!,
         route: _displayRoute,
+        routeSpeedsKmh: widget.routeSpeedsKmh,
+        routePointColors: widget.routePointColors,
         vehicleState: _displayVehicle,
         cameraMode: widget.cameraMode,
         theme: widget.theme,
@@ -318,9 +362,20 @@ class _TripMapViewState extends State<TripMapView>
         showStartEndMarkers: widget.showStartEndMarkers,
         initialCenter: widget.initialCenter,
         initialZoom: widget.initialZoom,
-        styleUri: _effectiveConfig.mapboxStyleUri,
+        styleUri: widget.styleUri ?? _effectiveConfig.mapboxStyleUri,
         viewportPadding: widget.viewportPadding,
         customMarkers: widget.customMarkers,
+        nativeMarkers: [
+          ...widget.nativeMarkers,
+          if (widget.selfMarkerImage != null && _displayVehicle != null)
+            NativeMapMarker(
+              id: '__self__',
+              coordinate: _displayVehicle!.position,
+              image: widget.selfMarkerImage!,
+              rotationListenable: widget.selfMarkerRotation,
+              glide: false,
+            ),
+        ],
         vehicleBuilder: widget.vehicleBuilder,
         useNativeLocationPuck: widget.useNativeLocationPuck,
       );

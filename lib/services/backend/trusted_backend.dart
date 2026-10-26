@@ -24,6 +24,30 @@ String userFriendlyErrorMessage(Object error) {
   if (error is BackendException) {
     return error.message;
   }
+
+  // Firebase/Firestore SDK errors (FirebaseException covers every Firebase
+  // plugin, not just Firestore) carry raw internal text like
+  // "[cloud_firestore/unknown] An error occurred while parsing query
+  // arguments, this is most likely an error with this SDK." — that must
+  // never reach the UI verbatim. Map by code to something a user can act
+  // on, with a safe generic fallback for codes not special-cased below.
+  if (error is FirebaseException) {
+    switch (error.code) {
+      case 'permission-denied':
+        return 'You don\'t have permission to do that.';
+      case 'unavailable':
+      case 'deadline-exceeded':
+      case 'unauthenticated':
+        return 'Connection issue. Please try again.';
+      case 'not-found':
+        return 'Not found.';
+      case 'resource-exhausted':
+        return 'Too many requests. Please try again in a moment.';
+      default:
+        return 'Something went wrong. Please try again.';
+    }
+  }
+
   final raw = error.toString();
   final cleaned = raw
       .replaceFirst(RegExp(r'^(Exception|StateError|Bad state):\s*'), '')

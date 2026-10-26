@@ -27,12 +27,17 @@ class FriendProfile {
   final String displayName;
   final String avatarId;
   final String? requestId;
+  // Only populated by searchPrefix() — the lowercase username doc id from the
+  // `usernames` collection. Other call sites (accepted friends, requests)
+  // never set this; the UI treats it as optional (no "@handle" shown).
+  final String? username;
 
   const FriendProfile({
     required this.uid,
     required this.displayName,
     required this.avatarId,
     this.requestId,
+    this.username,
   });
 
   factory FriendProfile.fromMap(Map<String, dynamic> data) => FriendProfile(
@@ -376,6 +381,57 @@ class FriendService {
     ];
   }
 
+  /// Live "as you type" search — unlike [search] (exact username only, one
+  /// result), this matches every username starting with [query] using
+  /// Firestore's native prefix-range trick (the `usernames` doc id IS the
+  /// lowercase username, so `startAt`/`endAt` with the Unicode max codepoint
+  /// gives a true prefix scan with no extra index or search service).
+  /// Already-connected/pending/self results are filtered out, same as
+  /// [search], so only people you could actually add show up.
+  Future<List<FriendProfile>> searchPrefix(String query) async {
+    final prefix = query.trim().toLowerCase();
+    // Usernames are 4-20 chars (see search() above) — anything longer is
+    // never a real username (a pasted link, for instance) and isn't worth
+    // sending to Firestore at all.
+    if (prefix.length < 2 || prefix.length > 20) return const [];
+
+    final snapshot = await _firestore
+        .collection('usernames')
+        .orderBy(FieldPath.documentId)
+        .startAt([prefix])
+        .endAt(['$prefix'])
+        .limit(20)
+        .get();
+
+    final results = <FriendProfile>[];
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final owners = (data['legacyOwners'] as List?)
+          ?.whereType<String>()
+          .toList();
+      final targetUid =
+          data['userId'] as String? ??
+          ((owners?.length == 1) ? owners!.first : null);
+      if (targetUid == null || targetUid == _uid) continue;
+      if ((await _social.doc(_pairId(targetUid)).get()).exists) continue;
+
+      final board = await _firestore
+          .collection('leaderboard')
+          .doc(targetUid)
+          .get();
+      final profile = board.data();
+      results.add(
+        FriendProfile(
+          uid: targetUid,
+          displayName: profile?['displayName'] as String? ?? doc.id,
+          avatarId: profile?['avatarId'] as String? ?? 'img1',
+          username: doc.id,
+        ),
+      );
+    }
+    return results;
+  }
+
   Future<FriendProfile> _myProfile() async {
     final data =
         (await _firestore.collection('users').doc(_uid).get()).data() ??
@@ -447,6 +503,24 @@ class FriendService {
       mutation: batch.commit,
       refreshPresence: refreshPresenceVisibility,
     );
+  }
+
+  /// Flags a user for abuse-team review. Write-only from the client — the
+  /// report is never readable back by the reporter or the reported user,
+  /// only by server-side tooling (Firestore console / a future admin tool).
+  Future<void> report(
+    String targetUid, {
+    required String reason,
+    String? details,
+  }) async {
+    await _firestore.collection('reports').add({
+      'reporterUid': _uid,
+      'targetUid': targetUid,
+      'reason': reason,
+      if (details != null && details.trim().isNotEmpty)
+        'details': details.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Stream<List<FriendPresence>> watchFriendPresence() {
@@ -532,18 +606,44 @@ class FriendService {
     return controller.stream;
   }
 
+  // Raw GPS noise — a few meters even while standing still, worse indoors
+  // or in dense areas — would otherwise make this person's marker visibly
+  // jitter on every friend's map, since each noisy fix is an independent,
+  // uncorrelated random walk. That's especially jarring when two people
+  // are near/at the same spot and their independent noise fights for the
+  // same screen space. Smoothing it here (an exponential moving average)
+  // before it ever reaches Firestore fixes it once for every viewer,
+  // instead of asking each client's map to compensate for the sender's
+  // raw noise.
+  static const double _presenceSmoothingAlpha = 0.35;
+  double? _smoothedLat;
+  double? _smoothedLng;
+
   Future<void> publishPresence({
     required double latitude,
     required double longitude,
     required double heading,
     required double speedKmh,
   }) async {
+    final smoothedLat = _smoothedLat == null
+        ? latitude
+        : _smoothedLat! + _presenceSmoothingAlpha * (latitude - _smoothedLat!);
+    final smoothedLng = _smoothedLng == null
+        ? longitude
+        : _smoothedLng! + _presenceSmoothingAlpha * (longitude - _smoothedLng!);
+    _smoothedLat = smoothedLat;
+    _smoothedLng = smoothedLng;
+
     _pendingPresence = _PendingPresence(
-      latitude: latitude,
-      longitude: longitude,
+      latitude: smoothedLat,
+      longitude: smoothedLng,
       heading: heading,
       speedKmh: speedKmh,
     );
+    _schedulePresenceWrite();
+  }
+
+  void _schedulePresenceWrite() {
     final now = DateTime.now();
     final elapsed = _lastPresenceWrite == null
         ? const Duration(seconds: 5)
@@ -551,15 +651,7 @@ class FriendService {
     if (elapsed < const Duration(seconds: 5)) {
       _presenceTimer ??= Timer(const Duration(seconds: 5) - elapsed, () {
         _presenceTimer = null;
-        final pending = _pendingPresence;
-        if (pending != null) {
-          publishPresence(
-            latitude: pending.latitude,
-            longitude: pending.longitude,
-            heading: pending.heading,
-            speedKmh: pending.speedKmh,
-          );
-        }
+        if (_pendingPresence != null) _schedulePresenceWrite();
       });
       return;
     }
@@ -568,7 +660,7 @@ class FriendService {
     final pending = _pendingPresence!;
     _pendingPresence = null;
     _lastPresenceWrite = now;
-    return _enqueuePresenceOperation(() async {
+    _enqueuePresenceOperation(() async {
       final visibleTo = await _acceptedFriendUids();
       await _presence.doc(_uid).set({
         'uid': _uid,
@@ -622,6 +714,8 @@ class FriendService {
     _presenceTimer = null;
     _pendingPresence = null;
     _lastPresenceWrite = null;
+    _smoothedLat = null;
+    _smoothedLng = null;
     // Nothing to clear if no one was ever signed in — this runs before every
     // sign-in/sign-out (see beforeAccountChange), including a brand-new
     // user's very first "Continue with Google" tap, when there is no prior

@@ -1874,6 +1874,16 @@ class _HudGateState extends ConsumerState<_HudGate>
           iconColor: const Color(0xFFFF4757),
         );
       }
+      if (next.status == RCStatus.pending && prev.status != RCStatus.pending) {
+        showAppToast(
+          context,
+          message:
+              next.errorMessage ??
+              'Your payment is processing — Pro unlocks automatically once it clears.',
+          icon: Icons.hourglass_top_rounded,
+          iconColor: const Color(0xFFFFB800),
+        );
+      }
     });
 
     return FadeTransition(

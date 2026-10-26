@@ -7,6 +7,8 @@ import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
 
+import 'support/dashboard_trips.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -27,7 +29,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -47,7 +52,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -71,7 +79,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -111,7 +122,10 @@ void main() {
       );
 
       await tester.pumpWidget(
-        ProviderScope(child: MaterialApp.router(routerConfig: testRouter)),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: MaterialApp.router(routerConfig: testRouter),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -130,7 +144,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -142,14 +159,17 @@ void main() {
     // ─────────────────────────────────────────────────────────────────────────
     // TEST F: Trips / Avg Score / Streak render
     // ─────────────────────────────────────────────────────────────────────────
-    testWidgets('TEST F: Trips / Avg Score / Streak render in stats grid', (
+    testWidgets('TEST F: Trips / Distance / Streak render as icon stats', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -159,7 +179,16 @@ void main() {
         find.text('Your score appears after your first trip.'),
         findsOneWidget,
       );
-      expect(find.text('Trips'), findsOneWidget);
+      // Icon + bare number per stat; the label lives in semantics.
+      expect(find.byIcon(Icons.directions_car_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.location_on_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.local_fire_department_rounded), findsOneWidget);
+      expect(find.text('Trips'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^\d+ trips?$')), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^\d+ days? streak$')),
+        findsOneWidget,
+      );
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -170,7 +199,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -196,7 +228,10 @@ void main() {
           addTearDown(() => tester.binding.setSurfaceSize(null));
 
           await tester.pumpWidget(
-            const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+            ProviderScope(
+              overrides: [withOneTrip, premiumUnlocked],
+              child: const MaterialApp(home: DashboardScreen()),
+            ),
           );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
@@ -247,7 +282,10 @@ void main() {
       );
 
       await tester.pumpWidget(
-        ProviderScope(child: MaterialApp.router(routerConfig: testRouter)),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: MaterialApp.router(routerConfig: testRouter),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -327,7 +365,10 @@ void main() {
       );
 
       await tester.pumpWidget(
-        ProviderScope(child: MaterialApp.router(routerConfig: testRouter)),
+        ProviderScope(
+          overrides: [withOneTrip, premiumUnlocked],
+          child: MaterialApp.router(routerConfig: testRouter),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));

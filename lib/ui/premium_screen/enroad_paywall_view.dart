@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/purchase_plan.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
+import 'package:trip_pulse_ai/ui/widgets/referral_code_sheet.dart';
 
 /// High-converting paywall view for TripRank, structured after proven
 /// patterns (Superwall / Apphud research + reference apps like Life Reset):
@@ -205,6 +206,22 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
     } finally {
       if (mounted) setState(() => _isRestoring = false);
     }
+  }
+
+  void _handleReferralCode() {
+    HapticFeedback.lightImpact();
+    ReferralCodeSheet.show(
+      context,
+      onApplied: () {
+        if (!mounted) return;
+        showAppToast(
+          context,
+          message: 'Code applied! Your discount is ready at checkout.',
+          icon: Icons.check_circle_outline,
+          iconColor: const Color(0xFF4ADE80),
+        );
+      },
+    );
   }
 
   Future<void> _openLegal(String url) async {
@@ -633,28 +650,63 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
                   child: Column(
                     children: [
-                      // Trust line
+                      // Trust line — becomes a proper badge once a real trial
+                      // is available on the store, instead of staying buried
+                      // in small gray subtext further down.
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.verified_user_rounded,
-                              size: 13,
-                              color: Colors.white.withValues(alpha: 0.4),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'No commitment, cancel anytime',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white.withValues(alpha: 0.4),
+                        child: trialDurationPhrase != null
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.celebration_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '$trialDurationPhrase free, then cancel anytime',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.verified_user_rounded,
+                                    size: 13,
+                                    color: Colors.white.withValues(alpha: 0.4),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'No commitment, cancel anytime',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
                       ),
 
                       // Side-by-side pricing cards
@@ -724,7 +776,7 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                               : Text(
                                   trialDurationPhrase != null
                                       ? 'Start my free trial'
-                                      : 'Start my journey',
+                                      : 'Subscribe',
                                   style: const TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.w900,
@@ -750,8 +802,9 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
 
                       const SizedBox(height: 10),
 
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _FooterLink(
                             label: 'Terms',
@@ -768,6 +821,11 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView> {
                           ),
                           const _FooterDivider(),
                           _FooterLink(label: 'Restore', onTap: _handleRestore),
+                          const _FooterDivider(),
+                          _FooterLink(
+                            label: 'Have a code?',
+                            onTap: _handleReferralCode,
+                          ),
                         ],
                       ),
                     ],

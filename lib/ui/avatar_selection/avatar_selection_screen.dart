@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_pulse_ai/services/leaderboard/firestore_leaderboard_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
@@ -36,9 +38,38 @@ class _AvatarSelectionScreenState extends ConsumerState<AvatarSelectionScreen> {
     final id = await service.getAvatarId();
     if (mounted) {
       setState(() {
-        _selectedId = avatarIds.contains(id) ? id! : avatarIds[0];
+        _selectedId = id?.isNotEmpty == true ? id! : avatarIds[0];
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _uploadPhoto() async {
+    if (_isSaving) return;
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 86,
+      maxWidth: 1200,
+      maxHeight: 1200,
+    );
+    if (!mounted || image == null) return;
+    setState(() => _isSaving = true);
+    try {
+      final url = await ref
+          .read(userProfileServiceProvider)
+          .saveCustomAvatar(File(image.path));
+      if (!mounted) return;
+      setState(() {
+        _selectedId = url;
+        _isSaving = false;
+      });
+      if (context.canPop()) context.pop(url);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not upload image. Try again.')),
+      );
     }
   }
 
@@ -140,7 +171,18 @@ class _AvatarSelectionScreenState extends ConsumerState<AvatarSelectionScreen> {
               child: AvatarImage(avatarId: _selectedId, size: 100),
             ),
 
-            const SizedBox(height: 32),
+            const SizedBox(height: 14),
+            TextButton.icon(
+              onPressed: _isSaving ? null : _uploadPhoto,
+              icon: const Icon(Icons.add_a_photo_rounded, size: 18),
+              label: const Text('Upload your own image'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                textStyle: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+
+            const SizedBox(height: 18),
 
             // ── Divider ──
             Container(

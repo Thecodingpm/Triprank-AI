@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Provider-agnostic geographical coordinate.
@@ -212,13 +213,18 @@ class MapBounds {
   String toString() => 'MapBounds(SW: $southWest, NE: $northEast)';
 }
 
-/// Category of driving event for map markers.
-enum MapEventType {
-  hardBrake,
-  hardAcceleration,
-  sharpTurn,
-  other,
+/// One color band in a speed-colored route line (see
+/// [MapRouteStyle]/`TripMapTheme.speedColorBands`). A point's speed is
+/// matched to the highest [minKmh] threshold it meets or exceeds.
+class SpeedColorBand {
+  final double minKmh;
+  final Color color;
+
+  const SpeedColorBand({required this.minKmh, required this.color});
 }
+
+/// Category of driving event for map markers.
+enum MapEventType { hardBrake, hardAcceleration, sharpTurn, other }
 
 /// Provider-agnostic marker representing a driving telemetry event on the map.
 class MapEventMarker {
@@ -269,4 +275,69 @@ class MapCustomMarker {
 
   @override
   int get hashCode => Object.hash(id, coordinate);
+}
+
+/// A marker rendered by the map engine's own native annotation layer
+/// (Mapbox PointAnnotation) instead of as a repositioned Flutter overlay.
+///
+/// Once placed, the native renderer owns on-screen positioning entirely —
+/// it tracks camera pan/zoom/rotate every frame with no Dart-side
+/// reprojection involved, the same way the real GPS location puck always
+/// has. Use this for a marker at an arbitrary (non-device-GPS) coordinate,
+/// such as a developer-set mock location, where the native puck itself
+/// can't be used because it's hardwired to the OS's real GPS.
+class NativeMapMarker {
+  final String id;
+  final MapCoordinate coordinate;
+  final Uint8List image;
+  final double iconSize;
+  final double rotationDeg;
+
+  /// Optional live heading source (e.g. the device compass). When set, the
+  /// native annotation's rotation is driven directly from this listenable,
+  /// throttled, decoupled from the parent widget's own rebuild cycle — the
+  /// same reason the Flutter-overlay marker this replaces used a scoped
+  /// ValueListenableBuilder instead of rebuilding on every compass tick.
+  /// [rotationDeg] is only the initial/fallback value when this is set.
+  final ValueListenable<double>? rotationListenable;
+
+  /// Excluded from equality: a fresh closure every build must not count as a
+  /// marker change.
+  final VoidCallback? onTap;
+
+  /// Whether position changes animate (friends' sparse fixes). Off for a
+  /// marker whose position is already smoothed every frame, such as the
+  /// user's own vehicle.
+  final bool glide;
+
+  const NativeMapMarker({
+    required this.id,
+    required this.coordinate,
+    required this.image,
+    this.iconSize = 1.0,
+    this.rotationDeg = 0,
+    this.rotationListenable,
+    this.onTap,
+    this.glide = true,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NativeMapMarker &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          coordinate == other.coordinate &&
+          rotationDeg == other.rotationDeg &&
+          iconSize == other.iconSize &&
+          identical(image, other.image);
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    coordinate,
+    rotationDeg,
+    iconSize,
+    identityHashCode(image),
+  );
 }

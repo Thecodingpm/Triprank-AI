@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as perm;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provider.dart';
@@ -17,6 +16,7 @@ import 'package:trip_pulse_ai/ui/friends/widgets/destination_search_sheet.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
 import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
+import 'package:trip_pulse_ai/ui/dashboard/first_drive_hero.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dashboard Screen — TripRank V2 Performance Edition
@@ -32,26 +32,19 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen>
     with WidgetsBindingObserver {
-  final GlobalKey _keyHelmet = GlobalKey();
   final GlobalKey _keyStartTrip = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       final isPro = ref.read(premiumServiceProvider).isPremium;
-      if (!isPro) {
-        final prefs = await SharedPreferences.getInstance();
-        final hasSeenFirstLaunch =
-            prefs.getBool('has_seen_first_launch_paywall') ?? false;
-        if (!hasSeenFirstLaunch && mounted) {
-          await prefs.setBool('has_seen_first_launch_paywall', true);
-          if (mounted) {
-            context.push(AppRoutes.premium, extra: {'fromOnboarding': true});
-          }
-          return;
-        }
+      // Hard paywall: re-shown on every cold start until the user actually
+      // subscribes/starts a trial — a flag can't mark this "already offered"
+      // since dying mid-offer (no purchase made) must not grant free access.
+      if (!isPro && mounted) {
+        context.push(AppRoutes.premium, extra: {'fromOnboarding': true});
       }
     });
   }
@@ -221,9 +214,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             )
           : _DashboardHomeView(
               key: const ValueKey('idle_dashboard_view'),
-              keyHelmet: _keyHelmet,
               keyStartTrip: _keyStartTrip,
               onStartTrip: _promptStartTrip,
+              onStartFirstDrive: _handleStartTrip,
             ),
     );
   }
@@ -234,14 +227,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DashboardHomeView extends ConsumerWidget {
-  final GlobalKey keyHelmet;
   final GlobalKey keyStartTrip;
   final VoidCallback onStartTrip;
+  final Future<void> Function() onStartFirstDrive;
   const _DashboardHomeView({
     super.key,
-    required this.keyHelmet,
     required this.keyStartTrip,
     required this.onStartTrip,
+    required this.onStartFirstDrive,
   });
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -249,6 +242,54 @@ class _DashboardHomeView extends ConsumerWidget {
     final demo = ref.watch(demoTripEnabledProvider);
     final demoTrips = demo ? createDemoTrips() : null;
     final demoTrip = demoTrips?.firstOrNull;
+    // The stats dashboard is only for accounts that have at least one trip;
+    // it must never flash its zeroed-out state. A refresh (app resume,
+    // post-sync) keeps its previous value, so whichever screen is showing
+    // stays put until the new answer lands instead of flickering.
+    final tripsState = demo ? null : ref.watch(dashboardTripsProvider);
+    final knownTrips = tripsState?.valueOrNull;
+    final firstDriveHeader = _Header(
+      key: ValueKey(owner),
+      onOpenSettings: () => context.push(AppRoutes.profile),
+    );
+    if (tripsState != null && knownTrips == null && !tripsState.hasError) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Column(
+          children: [
+            SafeArea(bottom: false, child: firstDriveHeader),
+            const Expanded(
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white24,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    // No trips, or they couldn't be loaded at all (the provider only fails
+    // when there are none on this device): the first-drive screen still
+    // lets them start driving.
+    if (tripsState != null && (knownTrips?.isEmpty ?? true)) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: FirstDriveHero(
+          header: firstDriveHeader,
+          startKey: keyStartTrip,
+          // Sliding is the commitment, so it starts the drive directly
+          // rather than opening the drive/destination sheet.
+          onStartTrip: onStartFirstDrive,
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -258,23 +299,22 @@ class _DashboardHomeView extends ConsumerWidget {
             children: [
               _Header(
                 key: ValueKey(owner),
-                onTune: () => context.push(AppRoutes.profile),
+                onOpenSettings: () => context.push(AppRoutes.profile),
               ),
               DashboardOverview(
                 previewScore: demo ? createDemoScore() : null,
                 previewTrips: demoTrips,
+                // Demo trips open the exact same Trip Summary screen a real
+                // trip does — same map, same Replay button — so testing or
+                // recording demo mode shows a true preview of the real
+                // experience, not a separate placeholder.
                 onViewTrip: demo
-                    ? () => Navigator.of(context, rootNavigator: true).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => DemoTripDetails(
-                            trip: demoTrip!,
-                            allTrips: demoTrips,
-                          ),
-                        ),
+                    ? () => context.push(
+                        '${AppRoutes.tripDetails}/${demoTrip!.id}',
+                        extra: demoTrip,
                       )
                     : null,
                 startKey: keyStartTrip,
-                battleKey: keyHelmet,
                 onStartTrip: () {
                   if (demo) {
                     ref.read(demoTripEnabledProvider.notifier).state = false;
@@ -291,15 +331,15 @@ class _DashboardHomeView extends ConsumerWidget {
 }
 
 class _Header extends ConsumerStatefulWidget {
-  final VoidCallback onTune;
-  const _Header({super.key, required this.onTune});
+  final Future<void> Function() onOpenSettings;
+  const _Header({super.key, required this.onOpenSettings});
 
   @override
   ConsumerState<_Header> createState() => _HeaderState();
 }
 
 class _HeaderState extends ConsumerState<_Header> {
-  String _displayName = 'DRIVER';
+  String _displayName = '';
   String? _avatarId;
   int _xp = 0;
 
@@ -341,73 +381,36 @@ class _HeaderState extends ConsumerState<_Header> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       child: Row(
         children: [
-          // Avatar — tappable → avatar selection
-          GestureDetector(
-            onTap: () async {
-              await context.push(AppRoutes.avatarSelection);
-              _loadProfile(); // refresh after returning
-            },
-            child: RankedAvatar(
-              avatarId: _avatarId,
-              size: 38,
-              xp: _xp,
-              isPro: ref.watch(premiumServiceProvider).isPremium,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 2,
-                    color: Colors.white70,
-                    height: 1,
-                  ),
-                ),
-                if (ref.watch(premiumServiceProvider).isPremium) ...[
-                  const SizedBox(height: 3),
-                  const Text(
-                    'PRO ACTIVE',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
-                      color: Color(0xFFFFB800),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Settings icon button
-          GestureDetector(
-            onTap: () async {
-              await context.push('/profile');
-              _loadProfile(); // refresh after returning from settings
-            },
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF111111),
-                border: Border.all(color: const Color(0xFF222222), width: 1.0),
+          // The avatar is the way into Settings (Delete Account, Privacy
+          // Policy and Sign Out must stay reachable for app store review);
+          // the avatar picker lives inside Settings.
+          Semantics(
+            button: true,
+            label: 'Settings',
+            child: GestureDetector(
+              onTap: () async {
+                await widget.onOpenSettings();
+                _loadProfile(); // refresh after returning
+              },
+              child: RankedAvatar(
+                avatarId: _avatarId,
+                size: 38,
+                xp: _xp,
+                isPro: ref.watch(premiumServiceProvider).isPremium,
               ),
-              child: const Icon(
-                Icons.settings_rounded,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              _displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2,
                 color: Colors.white70,
-                size: 18,
               ),
             ),
           ),
@@ -498,10 +501,7 @@ class _StartTripChoiceRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: const Color(0xFF111318),
-                  border: Border.all(
-                    color: const Color(0xFF2A2D33),
-                    width: 1,
-                  ),
+                  border: Border.all(color: const Color(0xFF2A2D33), width: 1),
                 ),
                 child: Icon(icon, color: Colors.white, size: 20),
               ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'map_models.dart';
 
 /// Design tokens and visual styling parameters for TripRank maps.
 class TripMapTheme {
@@ -69,6 +70,18 @@ class TripMapTheme {
   /// Whether to display Mapbox attribution (i) button ornament.
   final bool showAttribution;
 
+  /// Config for the Mapbox Standard style's `basemap` import (e.g.
+  /// `lightPreset`, `show3dObjects`), applied once the style loads. Ignored
+  /// by classic styles such as dark-v11.
+  final Map<String, Object> basemapConfig;
+
+  /// When set, the route line is colored by recorded speed instead of a
+  /// single flat [routeColor] — each point's speed is matched to the
+  /// highest-threshold band it meets or exceeds (sorted ascending by
+  /// [SpeedColorBand.minKmh]). Requires the Mapbox provider and a matching
+  /// per-point `speedsKmh` list passed to `setRoute`; ignored otherwise.
+  final List<SpeedColorBand>? speedColorBands;
+
   const TripMapTheme({
     this.routeColor = const Color(0xFF4DB8FF), // Neon cyan (telemetry default)
     this.routeWidth = 4.5,
@@ -92,6 +105,8 @@ class TripMapTheme {
     this.useNavigationPointer = false,
     this.showLogo = false,
     this.showAttribution = false,
+    this.speedColorBands,
+    this.basemapConfig = const {},
   });
 
   /// Default automotive dark theme.
@@ -120,6 +135,8 @@ class TripMapTheme {
     bool? useNavigationPointer,
     bool? showLogo,
     bool? showAttribution,
+    List<SpeedColorBand>? speedColorBands,
+    Map<String, Object>? basemapConfig,
   }) {
     return TripMapTheme(
       routeColor: routeColor ?? this.routeColor,
@@ -144,7 +161,8 @@ class TripMapTheme {
       useNavigationPointer: useNavigationPointer ?? this.useNavigationPointer,
       showLogo: showLogo ?? this.showLogo,
       showAttribution: showAttribution ?? this.showAttribution,
+      speedColorBands: speedColorBands ?? this.speedColorBands,
+      basemapConfig: basemapConfig ?? this.basemapConfig,
     );
   }
 }
-

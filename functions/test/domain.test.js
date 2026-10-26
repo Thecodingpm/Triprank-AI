@@ -1,55 +1,13 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {validTrip, winner, liveUpdate} = require('../domain');
+const {validTrip} = require('../domain');
 const start = Date.parse('2026-10-05T10:00:00Z');
-const room = () => ({host: {userId:'alice', distanceMeters:100, isReady:false},
-  opponent:{userId:'bob', distanceMeters:90, isReady:false}, targetDistanceMeters:1000,
-  status:'active', countdownStartTime:new Date(start).toISOString(), winnerId:null});
-test('outsider cannot change any room operation', () => {
-  for (const action of ['ready','telemetry','finish','forfeit','rematch','cancel'])
-    assert.throws(() => liveUpdate(room(), 'mallory', action, {}, start+10000));
-});
-test('caller can update only their own telemetry, ignoring spoofed isHost', () => {
-  const update = liveUpdate(room(),'bob','telemetry',{isHost:true, speed:60,distance:120,score:90},start+10000);
-  assert.equal(update.host,undefined); assert.equal(update.opponent.userId,'bob');
-});
-test('rejects impossible distance, invalid speed and early finish', () => {
-  assert.throws(() => liveUpdate(room(),'alice','telemetry',{speed:60,distance:10000,score:90},start+10000));
-  assert.throws(() => liveUpdate(room(),'alice','telemetry',{speed:Infinity,distance:120,score:90},start+10000));
-  assert.throws(() => liveUpdate(room(),'alice','finish',{},start+10000));
-});
-test('winner and finish time are derived by server, not caller input', () => {
-  const s=room(); s.host.distanceMeters=1000;
-  const update=liveUpdate(s,'alice','finish',{winnerId:'bob',finishTimeMs:1},start+60000);
-  assert.equal(update.winnerId,'alice'); assert.equal(update.host.finishTimeMs,60000);
-});
-test('opponent cannot cancel lobby or force rematch', () => {
-  const s=room(); s.status='waiting';
-  assert.throws(() => liveUpdate(s,'bob','cancel',{},start));
-  s.status='completed'; assert.throws(() => liveUpdate(s,'bob','rematch',{},start));
-});
-test('rematch resets state and requires both real drivers to ready again', () => {
-  const s=room(); s.status='completed';
-  const update=liveUpdate(s,'alice','rematch',{},start);
-  assert.equal(update.status,'bothReady'); assert.equal(update.host.isReady,false);
-  assert.equal(update.opponent.isReady,false); assert.equal(update.countdownStartTime,null);
-});
-test('host cannot submit bot identity telemetry; ghost moves by server clock', () => {
-  const s=room(); s.opponent.userId='ai_bot_123';
-  const update=liveUpdate(s,'alice','telemetry',{speed:60,distance:120,score:90},start+10000);
-  assert.equal(update.host.userId,'alice'); assert.equal(update.opponent.distanceMeters,10*55/3.6);
-});
 test('invalid trip stats cannot enter rankings', () => {
   const t={status:'completed',score:90,durationSeconds:60,distanceMeters:1000,topSpeedKmh:70,averageSpeedKmh:60};
   assert.equal(validTrip(t),true);
   for (const bad of [{score:1000},{distanceMeters:2000000},{durationSeconds:0},{score:NaN},{status:'recording'}])
     assert.equal(validTrip({...t,...bad}),false);
-});
-test('battle scores and ties resolve deterministically', () => {
-  const a={userId:'alice',driverScore:90,smoothness:92}, b={userId:'bob',driverScore:80,smoothness:98};
-  assert.equal(winner(a,b),'alice'); b.driverScore=90; assert.equal(winner(a,b),'bob');
-  b.smoothness=92; assert.equal(winner(a,b),null);
 });
 test('server route summary ignores client-supplied ranking numbers', () => {
   const {summarizeRoute}=require('../domain');
@@ -72,4 +30,40 @@ test('store mirror accepts only canonical Pro and respects expiry/grace', () => 
   assert.equal(storeAccess({entitlements:{pro}},start).active,false);
   assert.equal(storeAccess({entitlements:{pro:{...pro,grace_period_expires_date:new Date(start+1000).toISOString()}}},start).active,true);
   assert.equal(storeAccess({entitlements:{pro:{...pro,expires_date:null}}},start).lifetime,true);
+});
+test('creator codes accept 4-15 alphanumeric chars, normalized uppercase', () => {
+  const {creatorCode}=require('../domain');
+  assert.equal(creatorCode('james10'),'JAMES10');
+  assert.equal(creatorCode(' Abc1 '),'ABC1');
+  for (const bad of ['abc','a'.repeat(16),'has-dash','has space',42,null,undefined])
+    assert.throws(() => creatorCode(bad));
+});
+test('only a non-trial, priced, pro-entitlement purchase/renewal counts as a paid event', () => {
+  const {isPaidEntitlementEvent}=require('../domain');
+  const base={entitlement_ids:['pro'],type:'INITIAL_PURCHASE',period_type:'NORMAL',price:9.99};
+  assert.equal(isPaidEntitlementEvent(base),true);
+  assert.equal(isPaidEntitlementEvent({...base,period_type:'TRIAL'}),false);
+  assert.equal(isPaidEntitlementEvent({...base,price:0}),false);
+  assert.equal(isPaidEntitlementEvent({...base,entitlement_ids:['other']}),false);
+  assert.equal(isPaidEntitlementEvent({...base,type:'CANCELLATION'}),false);
+  assert.equal(isPaidEntitlementEvent({...base,type:'RENEWAL'}),true);
+});
+test('refund events are identified only for the pro entitlement', () => {
+  const {isRefundEvent}=require('../domain');
+  assert.equal(isRefundEvent({type:'REFUND',entitlement_ids:['pro']}),true);
+  assert.equal(isRefundEvent({type:'REFUND',entitlement_ids:['other']}),false);
+  assert.equal(isRefundEvent({type:'CANCELLATION',entitlement_ids:['pro']}),false);
+});
+test('commission is 25% of the paid price, rounded to the cent', () => {
+  const {referralCommissionUsd}=require('../domain');
+  assert.equal(referralCommissionUsd(9.99),2.5);
+  assert.equal(referralCommissionUsd(49.99),12.5);
+  assert.throws(() => referralCommissionUsd(0));
+  assert.throws(() => referralCommissionUsd(-5));
+});
+test('the $25 bonus fires only on the exact 20th paid user, not before or after', () => {
+  const {crossedPaidUserBonusThreshold}=require('../domain');
+  assert.equal(crossedPaidUserBonusThreshold(19),false);
+  assert.equal(crossedPaidUserBonusThreshold(20),true);
+  assert.equal(crossedPaidUserBonusThreshold(21),false);
 });

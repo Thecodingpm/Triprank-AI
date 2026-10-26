@@ -13,6 +13,8 @@ import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_v
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
 import 'widgets/trip_share_sheet.dart';
+import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
+import 'package:trip_pulse_ai/features/maps/domain/trip_preview_map_style.dart';
 
 /// A factual, share-first summary of a completed drive.
 class TripRecapScreen extends ConsumerStatefulWidget {
@@ -287,7 +289,7 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       );
     }
     return Container(
-      height: 340,
+      height: 220,
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -295,68 +297,58 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFF27272A)),
       ),
-      child: TripMapView(
-        route: trip.route
-            .map((point) => MapCoordinate(point.latitude, point.longitude))
-            .toList(),
-        cameraMode: MapCameraMode.free,
-        theme: const TripMapTheme(
-          routeColor: Color(0xFFE8E8E8),
-          routeWidth: 4,
-          routeGlowWidth: 0,
-          outerRouteColor: Color(0xB3000000),
-          outerRouteWidth: 7,
-          startMarkerColor: Color(0xFFE8E8E8),
-          endMarkerColor: Color(0xFF1687FF),
-          vehicleColor: Color(0xFF1687FF),
-          showLocationPuck: false,
-        ),
-        showStartEndMarkers: true,
-        onMapReady: _onMapReady,
+      child: Stack(
+        children: [
+          TripMapView(
+            route: trip.route
+                .map((point) => MapCoordinate(point.latitude, point.longitude))
+                .toList(),
+            // Green / amber / red by speed (slow / medium / fast).
+            routePointColors: RouteVisualization.pointColors(trip),
+            cameraMode: MapCameraMode.free,
+            theme: const TripMapTheme(
+              routeColor: Color(0xFFE8E8E8),
+              routeWidth: 4,
+              routeGlowWidth: 0,
+              outerRouteColor: Color(0xB3000000),
+              outerRouteWidth: 7,
+              startMarkerColor: Color(0xFFE8E8E8),
+              endMarkerColor: TripPreviewMapStyle.amberAccent,
+              vehicleColor: Color(0xFF1687FF),
+              showLocationPuck: false,
+            ),
+            showStartEndMarkers: true,
+            onMapReady: _onMapReady,
+          ),
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: _ReplayFab(
+              onPressed: () => context.push('/trip-replay/${trip.id}'),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildActions(Trip trip) {
-    return Row(
-      children: [
-        Expanded(
-          child: SizedBox(
-            height: 54,
-            child: FilledButton.icon(
-              onPressed: () => TripShareSheet.show(context, trip: trip),
-              icon: const Icon(Icons.ios_share_rounded, size: 19),
-              label: const Text('Share trip'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: FilledButton.icon(
+        onPressed: () => TripShareSheet.show(context, trip: trip),
+        icon: const Icon(Icons.ios_share_rounded, size: 19),
+        label: const Text('Share trip'),
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
-        const SizedBox(width: 12),
-        SizedBox(
-          width: 54,
-          height: 54,
-          child: IconButton.filled(
-            tooltip: 'Replay route',
-            onPressed: () => context.push('/trip-replay/${trip.id}'),
-            icon: const Icon(Icons.play_arrow_rounded),
-            style: IconButton.styleFrom(
-              backgroundColor: const Color(0xFF1C1C1E),
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Color(0xFF343437)),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -401,6 +393,45 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
     } else if (GoRouter.maybeOf(context) != null) {
       context.go(AppRoutes.dashboard);
     }
+  }
+}
+
+/// Overlaid on the route map card so the 3D replay entry point is visible
+/// alongside the map itself, with no scrolling required.
+class _ReplayFab extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const _ReplayFab({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const StadiumBorder(),
+      elevation: 4,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onPressed,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
+              SizedBox(width: 6),
+              Text(
+                'Replay',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -13,7 +13,19 @@ import 'package:trip_pulse_ai/core/constants/app_constants.dart';
 // State model
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum RCStatus { loading, free, premium, error }
+enum RCStatus {
+  loading,
+  free,
+  premium,
+  error,
+
+  /// Google Play Billing accepted the purchase but it's awaiting external
+  /// confirmation (e.g. a bank transfer, carrier billing, or cash-balance
+  /// payment method that needs extra verification time) — not a failure.
+  /// Access is granted automatically via the customer-info listener once
+  /// it clears.
+  pending,
+}
 
 class RevenueCatState {
   final RCStatus status;
@@ -349,6 +361,27 @@ class RevenueCatService extends StateNotifier<RevenueCatState> {
         } catch (_) {}
         // User dismissed — restore previous status without noise
         if (mounted && version == _identityVersion) state = previous;
+        return false;
+      }
+      if (errorCode == PurchasesErrorCode.paymentPendingError) {
+        // Google Play accepted the purchase but it hasn't cleared yet (slow
+        // payment method, bank/carrier verification, etc). This is NOT a
+        // failure — retrying here just creates another pending charge.
+        // Access arrives automatically via the customer-info listener once
+        // the payment actually clears.
+        try {
+          await FirebaseAnalytics.instance.logEvent(
+            name: 'purchase_pending',
+            parameters: {'item_id': package.storeProduct.identifier},
+          );
+        } catch (_) {}
+        if (mounted && version == _identityVersion) {
+          state = state.copyWith(
+            status: RCStatus.pending,
+            errorMessage:
+                'Your payment is processing — Pro unlocks automatically once it clears.',
+          );
+        }
         return false;
       }
       try {

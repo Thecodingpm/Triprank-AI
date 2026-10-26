@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_progress.dart';
-import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 
 /// Destination map beacon for shared Drive Together sessions.
 class DestinationMapPin extends StatelessWidget {
@@ -90,100 +89,25 @@ class _PinTipPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Live map pin for a Drive Together participant.
-class GroupParticipantPin extends StatelessWidget {
-  final String name;
-  final String avatarId;
-  final DriveTogetherParticipantState state;
-  final PresenceFreshness freshness;
-  final double? speedKmh;
-  final VoidCallback? onTap;
+typedef ParticipantPinStyle = ({Color accent, String statusText, bool dimmed});
 
-  const GroupParticipantPin({
-    super.key,
-    required this.name,
-    required this.avatarId,
-    required this.state,
-    required this.freshness,
-    this.speedKmh,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isArrived = state == DriveTogetherParticipantState.arrived;
-    final isStale = freshness == PresenceFreshness.stale;
-
-    final borderColor = isArrived
-        ? const Color(0xFF34C759) // Emerald
-        : (isStale ? const Color(0xFF5A6275) : const Color(0xFFFF9500)); // Amber / orange
-
-    final statusText = isArrived
+/// Visual state of a Drive Together participant's live map pin.
+ParticipantPinStyle participantPinStyle({
+  required DriveTogetherParticipantState state,
+  required PresenceFreshness freshness,
+  double? speedKmh,
+}) {
+  final isArrived = state == DriveTogetherParticipantState.arrived;
+  final isStale = freshness == PresenceFreshness.stale;
+  return (
+    accent: isArrived
+        ? const Color(0xFF34C759)
+        : (isStale ? const Color(0xFF5A6275) : const Color(0xFFFF9500)),
+    statusText: isArrived
         ? '✓ ARRIVED'
         : (isStale
-            ? 'Offline'
-            : (speedKmh != null ? '${speedKmh!.round()} km/h' : 'Active'));
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFF12151D).withValues(alpha: 0.95),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: borderColor, width: 1),
-              boxShadow: [
-                BoxShadow(
-                  color: borderColor.withValues(alpha: 0.25),
-                  blurRadius: 8,
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipOval(
-                  child: Opacity(
-                    opacity: isStale ? 0.5 : 1,
-                    child: AvatarImage(avatarId: avatarId, size: 16),
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  name,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: isStale ? Colors.white60 : Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '· $statusText',
-                  style: TextStyle(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w700,
-                    color: borderColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 3),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: borderColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 1.5),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+              ? 'Offline'
+              : (speedKmh != null ? '${speedKmh.round()} km/h' : 'Active')),
+    dimmed: isStale,
+  );
 }

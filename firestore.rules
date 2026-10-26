@@ -43,7 +43,11 @@ service cloud.firestore {
     }
     match /usernames/{name} {
       allow get: if signedIn();
-      allow list: if false;
+      // Powers the live "as you type" friend search (prefix range query).
+      // Capped at 20 results per query to bound enumeration — a signed-in
+      // user could still page through prefixes to discover usernames, but
+      // not pull the whole directory in one unbounded listen.
+      allow list: if signedIn() && request.query.limit <= 20;
       allow create: if signedIn()
         && get(/databases/$(database)/documents/config/username_registry).data.ready == true
         && request.resource.data.keys().hasOnly(['userId'])
@@ -257,13 +261,23 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
       allow update: if false;
     }
-    match /driver_battles/{id} {
-      allow read: if signedIn() && request.auth.uid in resource.data.participants;
-      allow write: if false;
-    }
-    match /live_battles/{id} {
-      allow read: if signedIn() && request.auth.uid in resource.data.participants;
-      allow write: if false;
+    match /reports/{reportId} {
+      // Write-only abuse reports: a reporter can file one, but can never
+      // read it back (or anyone else's) — review happens server-side only.
+      allow read, update, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid != request.auth.uid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 40
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(
+          ['reporterUid', 'targetUid', 'reason', 'details', 'createdAt'])
+        && (!request.resource.data.keys().hasAny(['details'])
+          || (request.resource.data.details is string
+            && request.resource.data.details.size() <= 500));
     }
     // Promo codes, redemptions, legacy referral records, and store mirrors are server-only.
     match /{document=**} { allow read, write: if false; }

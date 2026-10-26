@@ -8,7 +8,7 @@ import 'package:trip_pulse_ai/core/premium/premium_feature.dart';
 import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 
-/// Temporary QA switch. Set this to false before a store release.
+/// Temporary QA switch. Must stay false in any real release build.
 const bool kUnlockAllFeaturesForTesting = false;
 
 class PremiumState {
@@ -194,6 +194,17 @@ class PremiumService extends StateNotifier<PremiumState>
     } catch (_) {
       return 0;
     }
+  }
+
+  /// Applies a creator referral code. Unlike [redeemCodeFromFirestore] this
+  /// rethrows on failure (invalid code, already applied, self-referral,
+  /// applied too late) so the caller can show the server's exact reason —
+  /// a silent failure here would just look like the code "didn't work" with
+  /// no explanation.
+  Future<void> applyCreatorCode(String code) async {
+    await _ref.read(trustedBackendProvider).call('applyCreatorCode', {
+      'code': code,
+    });
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -52,17 +54,24 @@ class MainNavigationShell extends StatelessWidget {
       body: navigationShell,
       bottomNavigationBar: isDriving
           ? null
-          : Container(
-              decoration: const BoxDecoration(
-                color: Colors.black,
-                border: Border(top: BorderSide(color: Color(0xFF222222))),
-              ),
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          : ColoredBox(
+              // No divider line: the bar is the same black as the screens
+              // above it, so it reads as part of the page.
+              color: Colors.black,
+              child: Padding(
+                // Like the iOS tab bar: the items get a 50pt row and the
+                // labels tuck partly into the home-indicator area rather
+                // than sitting above a full extra inset of empty space.
+                padding: EdgeInsets.only(
+                  top: 4,
+                  bottom: math.max(
+                    6.0,
+                    MediaQuery.paddingOf(context).bottom - 16,
+                  ),
+                ),
+                child: SizedBox(
+                  height: 56,
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       _NavItem(
                         icon: Icons.speed_rounded,
@@ -76,14 +85,12 @@ class MainNavigationShell extends StatelessWidget {
                         active: currentIndex == 1,
                         onTap: () => _onTap(1),
                       ),
-                      KeyedSubtree(
+                      _NavItem(
                         key: rankTabKey,
-                        child: _NavItem(
-                          icon: Icons.emoji_events_rounded,
-                          label: 'Rank',
-                          active: currentIndex == 2,
-                          onTap: () => _onTap(2),
-                        ),
+                        icon: Icons.emoji_events_rounded,
+                        label: 'Rank',
+                        active: currentIndex == 2,
+                        onTap: () => _onTap(2),
                       ),
                       _NavItem(
                         icon: Icons.bar_chart_rounded,
@@ -107,6 +114,7 @@ class _NavItem extends StatelessWidget {
   final VoidCallback onTap;
 
   const _NavItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.active,
@@ -116,26 +124,29 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? Colors.white : const Color(0xFF969696);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                letterSpacing: 0,
-                color: color,
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  letterSpacing: 0,
+                  color: color,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -224,6 +224,133 @@ class _FriendProfileScreenState extends ConsumerState<FriendProfileScreen> {
     }
   }
 
+  Future<void> _handleReportUser(FriendProfileDetails details) async {
+    const reasons = [
+      'Harassment or bullying',
+      'Inappropriate profile or avatar',
+      'Spam',
+      'Impersonation',
+      'Other',
+    ];
+    var selected = reasons.first;
+
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF0F1117),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Report ${details.profile.displayName}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Our team reviews every report. This driver won\'t be notified.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.5),
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                RadioGroup<String>(
+                  groupValue: selected,
+                  onChanged: (v) => setSheetState(() => selected = v!),
+                  child: Column(
+                    children: [
+                      for (final option in reasons)
+                        RadioListTile<String>(
+                          value: option,
+                          activeColor: const Color(0xFFE5A93C),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(
+                            option,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFFF453A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, selected),
+                    child: const Text(
+                      'SUBMIT REPORT',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (reason == null || !mounted) return;
+
+    try {
+      await ref
+          .read(friendServiceProvider)
+          .report(widget.friendUid, reason: reason);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        message: 'Report submitted. Thanks for helping keep TripRank safe.',
+        icon: Icons.flag_rounded,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        message: 'Failed to submit report: $e',
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
   Future<void> _handleBlockUser(FriendProfileDetails details) async {
     final confirm = await showAppConfirmDialog(
       context,
@@ -254,105 +381,6 @@ class _FriendProfileScreenState extends ConsumerState<FriendProfileScreen> {
         icon: Icons.error_outline_rounded,
       );
     }
-  }
-
-  void _showChallengeInfo(FriendProfileDetails details) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF0F1117),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0xFF1B1E28),
-                  border: Border.all(
-                    color: const Color(0xFFE5A93C).withValues(alpha: 0.3),
-                    width: 1.5,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.sports_motorsports_rounded,
-                  color: Color(0xFFE5A93C),
-                  size: 26,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '1V1 DRIVER BATTLE',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2.5,
-                  color: const Color(0xFFE5A93C).withValues(alpha: 0.9),
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'COMING SOON',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Head-to-head sprint battles and live ghost comparisons with ${details.profile.displayName} are coming soon in a future update.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.45,
-                  color: Colors.white.withValues(alpha: 0.55),
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF1E222D),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text(
-                    'GOT IT',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -396,6 +424,7 @@ class _FriendProfileScreenState extends ConsumerState<FriendProfileScreen> {
               onSelected: (val) {
                 if (val == 'remove') _handleRemoveFriend(details);
                 if (val == 'block') _handleBlockUser(details);
+                if (val == 'report') _handleReportUser(details);
               },
               itemBuilder: (ctx) => [
                 const PopupMenuItem(
@@ -410,6 +439,19 @@ class _FriendProfileScreenState extends ConsumerState<FriendProfileScreen> {
                       SizedBox(width: 12),
                       Text(
                         'Remove Friend',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'report',
+                  child: Row(
+                    children: [
+                      Icon(Icons.flag_rounded, color: Colors.white70, size: 20),
+                      SizedBox(width: 12),
+                      Text(
+                        'Report Driver',
                         style: TextStyle(color: Colors.white),
                       ),
                     ],
@@ -803,32 +845,6 @@ class _FriendProfileScreenState extends ConsumerState<FriendProfileScreen> {
                 backgroundColor: const Color(0xFFE5A93C),
                 foregroundColor: Colors.black,
                 minimumSize: const Size.fromHeight(54),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            OutlinedButton.icon(
-              onPressed: () => _showChallengeInfo(details),
-              icon: const Icon(
-                Icons.sports_score_rounded,
-                size: 20,
-                color: Colors.white54,
-              ),
-              label: const Text(
-                'CHALLENGE (1v1)',
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFF27272A)),
-                minimumSize: const Size.fromHeight(50),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

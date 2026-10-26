@@ -7,9 +7,59 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/map_models.dart';
 import '../domain/trip_map_controller.dart';
+import '../domain/route_gradient.dart';
 import '../domain/trip_map_theme.dart';
 import 'map_puck_image_generator.dart';
 import 'vehicle_marker_helper.dart';
+
+// No real, continuously-recorded drive ever has two consecutive GPS fixes
+// this far apart — recording samples every couple of seconds at normal
+// driving speed. A gap past this is a signal glitch (or, in testing, a
+// Developer Location teleport), not a road actually driven, so the route
+// line breaks there instead of drawing a straight "as the crow flies"
+// segment across it.
+const double _routeSegmentBreakMeters = 1000.0;
+
+double _haversineMeters(MapCoordinate a, MapCoordinate b) {
+  const earthRadiusMeters = 6371000.0;
+  final lat1 = a.latitude * math.pi / 180.0;
+  final lat2 = b.latitude * math.pi / 180.0;
+  final dLat = (b.latitude - a.latitude) * math.pi / 180.0;
+  final dLng = (b.longitude - a.longitude) * math.pi / 180.0;
+  final sinDLat = math.sin(dLat / 2);
+  final sinDLng = math.sin(dLng / 2);
+  final h =
+      sinDLat * sinDLat + math.cos(lat1) * math.cos(lat2) * sinDLng * sinDLng;
+  final c = 2 * math.atan2(math.sqrt(h), math.sqrt(1 - h));
+  return earthRadiusMeters * c;
+}
+
+/// Builds LineString/MultiLineString GeoJSON geometry from recorded route
+/// points, splitting into separate segments wherever consecutive points are
+/// implausibly far apart (see [_routeSegmentBreakMeters]) instead of
+/// drawing one continuous line straight across the gap.
+Map<String, dynamic> _routeLineGeometry(List<MapCoordinate> route) {
+  final segments = <List<List<double>>>[];
+  var current = <List<double>>[];
+  for (var i = 0; i < route.length; i++) {
+    final point = route[i];
+    if (current.isNotEmpty &&
+        _haversineMeters(route[i - 1], point) > _routeSegmentBreakMeters) {
+      if (current.length >= 2) segments.add(current);
+      current = [];
+    }
+    current.add([point.longitude, point.latitude]);
+  }
+  if (current.length >= 2) segments.add(current);
+
+  if (segments.length <= 1) {
+    return {
+      'type': 'LineString',
+      'coordinates': segments.isEmpty ? <List<double>>[] : segments.first,
+    };
+  }
+  return {'type': 'MultiLineString', 'coordinates': segments};
+}
 
 /// Mapbox implementation of [ITripMapController].
 ///
@@ -25,6 +75,8 @@ class MapboxTripMapAdapter implements ITripMapController {
   bool _isFollowing = false;
   MapVehicleState? _lastVehicleState;
   final List<MapCoordinate> _route = [];
+  List<double>? _routeSpeedsKmh;
+  List<Color>? _routePointColors;
 
   // Default camera tuning for automotive follow mode
   double _currentZoom = 16.5;
@@ -55,12 +107,16 @@ class MapboxTripMapAdapter implements ITripMapController {
       if (_theme.hideLabels) {
         _hideMapLabels();
       }
+      if (!identical(oldTheme.basemapConfig, _theme.basemapConfig)) {
+        unawaited(_applyBasemapConfig());
+      }
       try {
         _mapboxMap!.location.updateSettings(
           mb.LocationComponentSettings(
             enabled: _theme.showLocationPuck,
             pulsingEnabled:
                 _theme.showLocationPuck && !_theme.useNavigationPointer,
+            pulsingColor: _puckPulseColor,
             puckBearingEnabled: true,
             puckBearing: mb.PuckBearing.HEADING,
           ),
@@ -116,8 +172,25 @@ class MapboxTripMapAdapter implements ITripMapController {
     }
   }
 
+  Future<void> _applyBasemapConfig() async {
+    final map = _mapboxMap;
+    if (map == null) return;
+    for (final entry in _theme.basemapConfig.entries) {
+      try {
+        await map.style.setStyleImportConfigProperty(
+          'basemap',
+          entry.key,
+          entry.value,
+        );
+      } catch (e) {
+        debugPrint('[Mapbox] basemap config ${entry.key} error: $e');
+      }
+    }
+  }
+
   void notifyStyleLoaded() {
     _isStyleLoaded = true;
+    if (_theme.basemapConfig.isNotEmpty) unawaited(_applyBasemapConfig());
     if (_mapboxMap != null) {
       try {
         _mapboxMap!.location.updateSettings(
@@ -125,6 +198,7 @@ class MapboxTripMapAdapter implements ITripMapController {
             enabled: _theme.showLocationPuck,
             pulsingEnabled:
                 _theme.showLocationPuck && !_theme.useNavigationPointer,
+            pulsingColor: _puckPulseColor,
             puckBearingEnabled: true,
             puckBearing: mb.PuckBearing.HEADING,
           ),
@@ -186,6 +260,13 @@ class MapboxTripMapAdapter implements ITripMapController {
     }
     onStateChanged?.call();
   }
+
+  // Silver, matching the graphite/silver puck images (SDK default is blue).
+  static const int _puckPulseColor = 0xFFB8BEC8;
+
+  /// Id of the native marker (annotation) layer, once one exists; the
+  /// route trail is anchored below it.
+  String? annotationLayerHint;
 
   bool _lastFollowHeading = false;
   mb.MapboxMap? get mapboxMapInstance => _mapboxMap;
@@ -459,17 +540,30 @@ class MapboxTripMapAdapter implements ITripMapController {
   }
 
   @override
-  Future<void> setRoute(List<MapCoordinate> points) async {
+  Future<void> setRoute(
+    List<MapCoordinate> points, {
+    List<double>? speedsKmh,
+    List<Color>? pointColors,
+  }) async {
     // Avoid rebuilding/updating route if the route coordinates have not changed
     if (_route.length == points.length &&
         _route.isNotEmpty &&
-        points.isNotEmpty) {
+        points.isNotEmpty &&
+        listEquals(_routeSpeedsKmh, speedsKmh) &&
+        listEquals(_routePointColors, pointColors)) {
       if (_route.first == points.first && _route.last == points.last) {
         return;
       }
     }
     _route.clear();
     _route.addAll(points);
+    _routeSpeedsKmh = speedsKmh != null && speedsKmh.length == points.length
+        ? speedsKmh
+        : null;
+    _routePointColors =
+        pointColors != null && pointColors.length == points.length
+        ? pointColors
+        : null;
     if (isReady && _isStyleLoaded && _route.length >= 2) {
       await _updateRouteSource();
     } else if (isReady && _isStyleLoaded && _route.length < 2) {
@@ -577,8 +671,7 @@ class MapboxTripMapAdapter implements ITripMapController {
       // back on the next (corrected) fix.
       final elapsedS = (updateIntervalMs ?? 300) / 1000.0;
       const maxPlausibleMetersPerSecond = 60.0; // ~216 km/h, generous cap
-      if (elapsedS > 0 &&
-          jumpMeters / elapsedS > maxPlausibleMetersPerSecond) {
+      if (elapsedS > 0 && jumpMeters / elapsedS > maxPlausibleMetersPerSecond) {
         debugPrint(
           '[Mapbox] ignoring implausible GPS jump (${jumpMeters.toStringAsFixed(1)}m in ${elapsedS}s)',
         );
@@ -764,6 +857,27 @@ class MapboxTripMapAdapter implements ITripMapController {
   bool _isUpdatingRoute = false;
   bool _pendingRouteUpdate = false;
 
+  /// Finds the style layer id of the live location puck (the SDK's
+  /// built-in `location-indicator` layer), if it has been created yet.
+  /// Used to anchor the route trail layers below it so the puck never
+  /// gets visually pierced by the route line drawn under the vehicle.
+  Future<String?> _findPuckLayerId() async {
+    final map = _mapboxMap;
+    if (map == null) return null;
+    final hint = annotationLayerHint;
+    try {
+      final layers = await map.style.getStyleLayers();
+      for (final layer in layers) {
+        if (layer == null) continue;
+        if (layer.type == 'location-indicator') return layer.id;
+        if (hint != null && layer.id.contains(hint)) return layer.id;
+      }
+    } catch (e) {
+      debugPrint('[Mapbox] puck layer lookup error: $e');
+    }
+    return null;
+  }
+
   Future<void> _updateRouteSource() async {
     if (!isReady || _route.length < 2) return;
     if (_isUpdatingRoute) {
@@ -773,15 +887,25 @@ class MapboxTripMapAdapter implements ITripMapController {
     _isUpdatingRoute = true;
 
     try {
-      final coordinates = _route
-          .map((c) => [c.longitude, c.latitude])
-          .toList(growable: false);
-
       final geoJson = jsonEncode({
         'type': 'Feature',
-        'geometry': {'type': 'LineString', 'coordinates': coordinates},
+        'geometry': _routeLineGeometry(_route),
         'properties': {},
       });
+      // Explicit per-point colors (e.g. driving quality) win; otherwise
+      // color by speed when the theme has speed bands; otherwise flat.
+      final bands = _theme.speedColorBands;
+      final speeds = _routeSpeedsKmh;
+      final pointColors =
+          _routePointColors ??
+          (speeds != null && bands != null && bands.isNotEmpty
+              ? colorsForSpeeds(speeds, bands)
+              : null);
+      final colorStyle = pointColors == null
+          ? null
+          : routeColorStyle(_route, pointColors);
+      final gradientExpression = colorStyle?.gradient;
+      final lineColor = colorStyle?.flat ?? _theme.routeColor;
 
       if (!isReady || _mapboxMap == null) return;
       final style = _mapboxMap!.style;
@@ -789,7 +913,11 @@ class MapboxTripMapAdapter implements ITripMapController {
 
       if (!sourceExists) {
         await style.addSource(
-          mb.GeoJsonSource(id: routeSourceId, data: geoJson),
+          mb.GeoJsonSource(
+            id: routeSourceId,
+            data: geoJson,
+            lineMetrics: gradientExpression != null,
+          ),
         );
 
         // Add outer casing / glow layer below main route
@@ -800,31 +928,76 @@ class MapboxTripMapAdapter implements ITripMapController {
             ? _theme.outerRouteColor.toARGB32()
             : _theme.routeGlowColor.toARGB32();
 
-        await style.addLayer(
-          mb.LineLayer(
-            id: routeGlowLayerId,
-            sourceId: routeSourceId,
-            lineColor: casingColor,
-            lineWidth: casingWidth,
-            lineCap: mb.LineCap.ROUND,
-            lineJoin: mb.LineJoin.ROUND,
-          ),
+        // The route trail must never draw over the live location puck —
+        // insert both layers directly below it so the puck always stays
+        // visually on top, regardless of which order the two were created
+        // in. Only relevant when this map instance even shows a puck
+        // (live driving screens); every other map (previews, recap,
+        // replay) skips the lookup entirely and uses the plain top-of-
+        // stack add below, same as before this existed.
+        final puckLayerId =
+            _theme.showLocationPuck || annotationLayerHint != null
+            ? await _findPuckLayerId()
+            : null;
+
+        final glowLayer = mb.LineLayer(
+          id: routeGlowLayerId,
+          sourceId: routeSourceId,
+          lineColor: casingColor,
+          lineWidth: casingWidth,
+          lineCap: mb.LineCap.ROUND,
+          lineJoin: mb.LineJoin.ROUND,
+        );
+        // Main route line layer — one gradient expression (native,
+        // GPU-rendered via the SDK's line-progress mechanism) when the
+        // route has per-point colors that vary, otherwise a flat color.
+        final mainLayer = mb.LineLayer(
+          id: routeLayerId,
+          sourceId: routeSourceId,
+          lineColor: gradientExpression == null ? lineColor.toARGB32() : null,
+          lineGradientExpression: gradientExpression,
+          lineWidth: _theme.routeWidth,
+          lineCap: mb.LineCap.ROUND,
+          lineJoin: mb.LineJoin.ROUND,
         );
 
-        // Add main route line layer
-        await style.addLayer(
-          mb.LineLayer(
-            id: routeLayerId,
-            sourceId: routeSourceId,
-            lineColor: _theme.routeColor.toARGB32(),
-            lineWidth: _theme.routeWidth,
-            lineCap: mb.LineCap.ROUND,
-            lineJoin: mb.LineJoin.ROUND,
-          ),
-        );
+        if (puckLayerId != null) {
+          // Insert main layer directly below the puck first, then insert
+          // the casing directly below the (now-placed) main layer — an
+          // unambiguous order regardless of how a shared anchor would
+          // otherwise be resolved.
+          await style.addLayerAt(
+            mainLayer,
+            mb.LayerPosition(below: puckLayerId),
+          );
+          await style.addLayerAt(
+            glowLayer,
+            mb.LayerPosition(below: routeLayerId),
+          );
+        } else {
+          await style.addLayer(glowLayer);
+          await style.addLayer(mainLayer);
+        }
       } else {
         // Fast incremental update without recreating layers
         await style.setStyleSourceProperty(routeSourceId, 'data', geoJson);
+        try {
+          if (gradientExpression != null) {
+            await style.setStyleLayerProperty(
+              routeLayerId,
+              'line-gradient',
+              gradientExpression,
+            );
+          } else if (colorStyle?.flat != null) {
+            await style.setStyleLayerProperty(
+              routeLayerId,
+              'line-color',
+              mapboxColorHex(lineColor),
+            );
+          }
+        } catch (e) {
+          debugPrint('[Mapbox] route color update note: $e');
+        }
       }
 
       // Add or update subtle start and end markers if enabled
@@ -1041,7 +1214,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     // more expensive than a GPU transform, so this is only worth doing when
     // the heading actually moved and not more often than ~12 times/sec —
     // comfortably above what the eye can tell apart for a rotating icon.
-    if (delta < 1.0 && now.difference(_lastPuckBearingPush).inMilliseconds < 80) {
+    if (delta < 1.0 &&
+        now.difference(_lastPuckBearingPush).inMilliseconds < 80) {
       return;
     }
 
@@ -1079,9 +1253,10 @@ class MapboxTripMapAdapter implements ITripMapController {
     try {
       final dotBytes = _customPuckBytes ??=
           await MapPuckImageGenerator.generateWheelzStyleDotBytes();
-      final coneBytes = await MapPuckImageGenerator.generateWheelzStyleConeBytes(
-        headingDeg: headingDeg,
-      );
+      final coneBytes =
+          await MapPuckImageGenerator.generateWheelzStyleConeBytes(
+            headingDeg: headingDeg,
+          );
       _customConeBytes = coneBytes;
       await _mapboxMap!.location.updateSettings(
         mb.LocationComponentSettings(

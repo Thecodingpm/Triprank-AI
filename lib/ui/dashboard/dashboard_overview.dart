@@ -65,7 +65,6 @@ class DashboardOverview extends ConsumerWidget {
   final VoidCallback? onViewTrip;
   final bool showActions;
   final Key startKey;
-  final Key battleKey;
   final VoidCallback onStartTrip;
   final MapProviderType? mapProvider;
   const DashboardOverview({
@@ -76,7 +75,6 @@ class DashboardOverview extends ConsumerWidget {
     this.showActions = true,
     this.mapProvider,
     required this.startKey,
-    required this.battleKey,
     required this.onStartTrip,
   });
   static const secondary = Color(0xFFA3A3A3);
@@ -94,8 +92,14 @@ class DashboardOverview extends ConsumerWidget {
     // the newest route is empty or malformed. Its honest fallback belongs in
     // the Latest Drive card.
     final latest = loadedTrips?.firstOrNull;
+    // Cap the trend to the most recent 7 trips — a week-ish snapshot that
+    // stays meaningful whether someone has 3 trips or 300, instead of
+    // plotting (and labeling) every trip ever recorded.
     final scores =
-        trips.asData?.value.reversed
+        trips.asData?.value
+            .take(7)
+            .toList()
+            .reversed
             .where((t) => t.analytics != null)
             .map((t) => t.analytics!.overallScore)
             .toList() ??
@@ -179,21 +183,40 @@ class DashboardOverview extends ConsumerWidget {
           const SizedBox(height: 24),
           const Divider(color: Color(0xFF282828), height: 1),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              _Metric(value: '${score.totalTrips}', label: 'Trips'),
-              _Metric(
-                value: units.formatDistance(
-                  score.totalDistanceKm,
-                  decimals: score.totalDistanceKm < 10 ? 1 : 0,
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                _Metric(
+                  icon: Icons.directions_car_rounded,
+                  iconColor: const Color(0xFF8FA3B3),
+                  value: '${score.totalTrips}',
+                  unit: score.totalTrips == 1 ? 'trip' : 'trips',
+                  semanticLabel:
+                      '${score.totalTrips} ${score.totalTrips == 1 ? 'trip' : 'trips'}',
                 ),
-                label: 'Distance',
-              ),
-              _Metric(
-                value: '${score.streak} ${score.streak == 1 ? 'day' : 'days'}',
-                label: 'Streak',
-              ),
-            ],
+                const _MetricDivider(),
+                _Metric(
+                  icon: Icons.location_on_rounded,
+                  iconColor: const Color(0xFFA99BF0),
+                  value: units.formatDistanceValue(
+                    score.totalDistanceKm,
+                    decimals: score.totalDistanceKm < 10 ? 1 : 0,
+                  ),
+                  unit: units.distanceLabelLower,
+                  semanticLabel:
+                      '${units.formatDistance(score.totalDistanceKm, decimals: score.totalDistanceKm < 10 ? 1 : 0)} distance',
+                ),
+                const _MetricDivider(),
+                _Metric(
+                  icon: Icons.local_fire_department_rounded,
+                  iconColor: const Color(0xFFFF6B4A),
+                  value: '${score.streak}',
+                  unit: score.streak == 1 ? 'day' : 'days',
+                  semanticLabel:
+                      '${score.streak} ${score.streak == 1 ? 'day' : 'days'} streak',
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 32),
           Row(
@@ -282,13 +305,6 @@ class DashboardOverview extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            const Center(
-              child: Text(
-                'Start recording while parked',
-                style: TextStyle(color: secondary, fontSize: 12),
-              ),
-            ),
             const SizedBox(height: 24),
           ],
         ],
@@ -297,34 +313,76 @@ class DashboardOverview extends ConsumerWidget {
   }
 }
 
+/// One stat: an icon, the number, and a small grey unit word;
+/// [semanticLabel] carries the full meaning for screen readers.
 class _Metric extends StatelessWidget {
-  final String value, label;
-  const _Metric({required this.value, required this.label});
+  final IconData icon;
+  final Color iconColor;
+  final String value;
+  final String unit;
+  final String semanticLabel;
+  const _Metric({
+    required this.icon,
+    required this.iconColor,
+    required this.value,
+    required this.unit,
+    required this.semanticLabel,
+  });
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Column(
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
+    child: Semantics(
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: iconColor, size: 22),
+            const SizedBox(width: 7),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: value,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      TextSpan(
+                        text: ' $unit',
+                        style: const TextStyle(
+                          color: DashboardOverview.secondary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
-        const SizedBox(height: 5),
-        Text(
-          label,
-          style: const TextStyle(
-            color: DashboardOverview.secondary,
-            fontSize: 12,
-          ),
-        ),
-      ],
+      ),
     ),
+  );
+}
+
+class _MetricDivider extends StatelessWidget {
+  const _MetricDivider();
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    margin: const EdgeInsets.symmetric(vertical: 2),
+    color: const Color(0xFF282828),
   );
 }
 

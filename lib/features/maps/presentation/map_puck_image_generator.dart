@@ -2,10 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 /// Generates custom 2D location puck images (PNG bytes) for the Mapbox / MapLibre map.
 /// Provides:
-/// 1. Wheelz / MapLibre-style location dot (topImage): vibrant blue center dot, crisp white outer ring,
+/// 1. Wheelz / MapLibre-style location dot (topImage): graphite center dot, crisp white outer ring,
 ///    and subtle ambient glow.
 /// 2. Wheelz / MapLibre-style bearing cone (bearingImage): translucent forward flashlight cone with
 ///    soft radial & feathered falloff.
@@ -17,16 +18,28 @@ class MapPuckImageGenerator {
   static Uint8List? _cachedWheelzDotBytes;
   static Uint8List? _cachedWheelzConeBytes;
   static Uint8List? _cachedWheelzCompositeBytes;
+  // Variants for light (daytime) map lighting, where the white ring and
+  // silver beam would vanish into the map.
+  static Uint8List? _cachedWheelzDotLightBytes;
+  static Uint8List? _cachedWheelzConeLightBytes;
+  static Uint8List? _cachedWheelzCompositeLightBytes;
+  static const Color _graphite = Color(0xFF3A3D43);
 
   /// Generates the Wheelz-style location puck dot (topImage):
-  /// - Vibrant automotive blue center dot (#007AFF)
+  /// - Graphite center dot
   /// - Crisp solid white ring
   /// - Subtle circular ambient glow and drop shadow
   /// - Specular highlight for 3D depth
-  static Future<Uint8List> generateWheelzStyleDotBytes() async {
-    if (_cachedWheelzDotBytes != null) {
-      return _cachedWheelzDotBytes!;
-    }
+  ///
+  /// [forLightMap] adds a thin graphite outline around the white ring so it
+  /// stays defined against a light map.
+  static Future<Uint8List> generateWheelzStyleDotBytes({
+    bool forLightMap = false,
+  }) async {
+    final cached = forLightMap
+        ? _cachedWheelzDotLightBytes
+        : _cachedWheelzDotBytes;
+    if (cached != null) return cached;
 
     const double size = 96.0;
     final recorder = ui.PictureRecorder();
@@ -53,10 +66,10 @@ class MapPuckImageGenerator {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8.0);
     canvas.drawCircle(center, ringRadius + 3.0, glowPaint);
 
-    final blueGlowPaint = Paint()
-      ..color = const Color(0x40007AFF)
+    final silverGlowPaint = Paint()
+      ..color = const Color(0x40C9CED6)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0);
-    canvas.drawCircle(center, ringRadius + 6.0, blueGlowPaint);
+    canvas.drawCircle(center, ringRadius + 6.0, silverGlowPaint);
 
     // 3. Crisp white outer ring
     final ringPaint = Paint()
@@ -64,15 +77,25 @@ class MapPuckImageGenerator {
       ..style = PaintingStyle.stroke
       ..strokeWidth = ringStrokeWidth;
     canvas.drawCircle(center, ringRadius, ringPaint);
+    if (forLightMap) {
+      canvas.drawCircle(
+        center,
+        ringRadius + ringStrokeWidth / 2 + 0.75,
+        Paint()
+          ..color = _graphite
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    }
 
-    // 4. Vibrant blue center dot with subtle radial gradient
+    // 4. Graphite center dot with subtle radial gradient
     final dotGradient = ui.Gradient.radial(
       Offset(center.dx - 2.5, center.dy - 2.5),
       dotRadius,
       const [
-        Color(0xFF2997FF), // Vivid azure highlight
-        Color(0xFF007AFF), // Standard location blue
-        Color(0xFF0056D2), // Edge depth
+        Color(0xFF6B7078), // Graphite highlight
+        Color(0xFF3A3D43), // Graphite
+        Color(0xFF1E2024), // Deep graphite edge
       ],
       const [0.0, 0.65, 1.0],
     );
@@ -94,21 +117,31 @@ class MapPuckImageGenerator {
     final picture = recorder.endRecording();
     final img = await picture.toImage(size.toInt(), size.toInt());
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
-    _cachedWheelzDotBytes = byteData!.buffer.asUint8List();
-    return _cachedWheelzDotBytes!;
+    final bytes = byteData!.buffer.asUint8List();
+    if (forLightMap) {
+      _cachedWheelzDotLightBytes = bytes;
+    } else {
+      _cachedWheelzDotBytes = bytes;
+    }
+    return bytes;
   }
 
   /// Generates the translucent directional / bearing cone (bearingImage):
   /// - Forward flashlight beam pointing North (0° / -Y)
   /// - Soft feathered lateral edges
-  /// - Radial opacity gradient fading smoothly from vibrant translucent blue to 0
+  /// - Radial opacity gradient fading smoothly from translucent silver to 0
   /// - Dual-pass beam (wide atmospheric cone + focused core beam)
+  ///
+  /// [forLightMap] paints the beam graphite instead of silver.
   static Future<Uint8List> generateWheelzStyleConeBytes({
     double headingDeg = 0,
+    bool forLightMap = false,
   }) async {
-    if (headingDeg == 0 && _cachedWheelzConeBytes != null) {
-      return _cachedWheelzConeBytes!;
-    }
+    final cached = forLightMap
+        ? _cachedWheelzConeLightBytes
+        : _cachedWheelzConeBytes;
+    if (headingDeg == 0 && cached != null) return cached;
+    final tint = forLightMap ? _graphite : const Color(0xFFD9DEE5);
 
     const double size = 256.0;
     final recorder = ui.PictureRecorder();
@@ -143,11 +176,11 @@ class MapPuckImageGenerator {
     final beamGradient = ui.Gradient.radial(
       center,
       outerRadius,
-      const [
-        Color(0x8A1E90FF), // ~54% opacity bright blue at the puck
-        Color(0x551E90FF), // ~33% opacity mid-beam
-        Color(0x1A1E90FF), // ~10% opacity near the tip
-        Color(0x001E90FF), // fully transparent at the tip
+      [
+        tint.withValues(alpha: 0.54), // at the puck
+        tint.withValues(alpha: 0.33), // mid-beam
+        tint.withValues(alpha: 0.10), // near the tip
+        tint.withValues(alpha: 0), // fully transparent at the tip
       ],
       const [0.0, 0.45, 0.80, 1.0],
     );
@@ -161,7 +194,9 @@ class MapPuckImageGenerator {
     // Small apex highlight so the beam visually joins the puck instead of
     // starting with a hard edge right at its center.
     final apexPaint = Paint()
-      ..color = const Color(0x401E90FF)
+      ..color = forLightMap
+          ? _graphite.withValues(alpha: 0.25)
+          : const Color(0x40C9CED6)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.0);
     canvas.drawCircle(center, 16.0, apexPaint);
 
@@ -170,16 +205,23 @@ class MapPuckImageGenerator {
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
     final bytes = byteData!.buffer.asUint8List();
     if (headingDeg == 0) {
-      _cachedWheelzConeBytes = bytes;
+      if (forLightMap) {
+        _cachedWheelzConeLightBytes = bytes;
+      } else {
+        _cachedWheelzConeBytes = bytes;
+      }
     }
     return bytes;
   }
 
   /// Generates a composite preview image (cone + dot) pointing North.
-  static Future<Uint8List> generateWheelzCompositePuckBytes() async {
-    if (_cachedWheelzCompositeBytes != null) {
-      return _cachedWheelzCompositeBytes!;
-    }
+  static Future<Uint8List> generateWheelzCompositePuckBytes({
+    bool forLightMap = false,
+  }) async {
+    final cached = forLightMap
+        ? _cachedWheelzCompositeLightBytes
+        : _cachedWheelzCompositeBytes;
+    if (cached != null) return cached;
 
     const double size = 256.0;
     final recorder = ui.PictureRecorder();
@@ -187,13 +229,17 @@ class MapPuckImageGenerator {
     const center = Offset(size / 2, size / 2);
 
     // Draw the bearing cone
-    final coneBytes = await generateWheelzStyleConeBytes();
+    final coneBytes = await generateWheelzStyleConeBytes(
+      forLightMap: forLightMap,
+    );
     final coneCodec = await ui.instantiateImageCodec(coneBytes);
     final coneFrame = await coneCodec.getNextFrame();
     canvas.drawImage(coneFrame.image, Offset.zero, Paint());
 
     // Draw the top dot centered
-    final dotBytes = await generateWheelzStyleDotBytes();
+    final dotBytes = await generateWheelzStyleDotBytes(
+      forLightMap: forLightMap,
+    );
     final dotCodec = await ui.instantiateImageCodec(dotBytes);
     final dotFrame = await dotCodec.getNextFrame();
     final dotX = center.dx - dotFrame.image.width / 2.0;
@@ -203,8 +249,13 @@ class MapPuckImageGenerator {
     final picture = recorder.endRecording();
     final img = await picture.toImage(size.toInt(), size.toInt());
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
-    _cachedWheelzCompositeBytes = byteData!.buffer.asUint8List();
-    return _cachedWheelzCompositeBytes!;
+    final bytes = byteData!.buffer.asUint8List();
+    if (forLightMap) {
+      _cachedWheelzCompositeLightBytes = bytes;
+    } else {
+      _cachedWheelzCompositeBytes = bytes;
+    }
+    return bytes;
   }
 
   /// Clears in-memory cached puck images (useful for testing or profile switches).
@@ -214,6 +265,9 @@ class MapPuckImageGenerator {
     _cachedWheelzDotBytes = null;
     _cachedWheelzConeBytes = null;
     _cachedWheelzCompositeBytes = null;
+    _cachedWheelzDotLightBytes = null;
+    _cachedWheelzConeLightBytes = null;
+    _cachedWheelzCompositeLightBytes = null;
   }
 
   /// Generates a clean, minimal, navigation-style pointer (chevron) for Active Drive.
@@ -318,16 +372,26 @@ class MapPuckImageGenerator {
   }
 
   static Future<Uint8List> _generateAvatarBadge(String avatarId) async {
-    final assetPath = 'assets/avatars/$avatarId.jpeg';
-    ByteData data;
-    try {
-      data = await rootBundle.load(assetPath);
-    } catch (_) {
-      data = await rootBundle.load('assets/avatars/img1.jpeg');
+    Uint8List sourceBytes;
+    if (avatarId.startsWith('https://') || avatarId.startsWith('http://')) {
+      final response = await http.get(Uri.parse(avatarId));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('Could not load profile image');
+      }
+      sourceBytes = response.bodyBytes;
+    } else {
+      final assetPath = 'assets/avatars/$avatarId.jpeg';
+      ByteData data;
+      try {
+        data = await rootBundle.load(assetPath);
+      } catch (_) {
+        data = await rootBundle.load('assets/avatars/img1.jpeg');
+      }
+      sourceBytes = data.buffer.asUint8List();
     }
 
     final codec = await ui.instantiateImageCodec(
-      data.buffer.asUint8List(),
+      sourceBytes,
       targetWidth: 108,
       targetHeight: 108,
     );
@@ -340,9 +404,9 @@ class MapPuckImageGenerator {
     const center = Offset(size / 2, size / 2 + 2);
     const radius = 42.0;
 
-    // 1. Outer electric glow
+    // 1. Outer silver glow
     final glowPaint = Paint()
-      ..color = const Color(0x99007AFF)
+      ..color = const Color(0x99B8BEC8)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawCircle(center, radius + 2, glowPaint);
 
@@ -353,12 +417,12 @@ class MapPuckImageGenerator {
       ..strokeWidth = 3.0;
     canvas.drawCircle(center, radius, whiteRing);
 
-    // 3. Electric blue accent ring
-    final blueRing = Paint()
-      ..color = const Color(0xFF007AFF)
+    // 3. Silver accent ring
+    final silverRing = Paint()
+      ..color = const Color(0xFFB8BEC8)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-    canvas.drawCircle(center, radius - 2, blueRing);
+    canvas.drawCircle(center, radius - 2, silverRing);
 
     // 4. Circular clip for avatar image
     final clipPath = Path()
@@ -388,7 +452,7 @@ class MapPuckImageGenerator {
 
     // 5. Directional Heading Arrow Pip at top (North)
     final arrowPaint = Paint()
-      ..color = const Color(0xFF007AFF)
+      ..color = const Color(0xFF3A3D43)
       ..style = PaintingStyle.fill;
     final arrowStroke = Paint()
       ..color = Colors.white
@@ -421,7 +485,7 @@ class MapPuckImageGenerator {
 
     // Outer glow
     final glowPaint = Paint()
-      ..color = const Color(0x99007AFF)
+      ..color = const Color(0x99B8BEC8)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawCircle(center, radius + 2, glowPaint);
 
@@ -438,7 +502,7 @@ class MapPuckImageGenerator {
 
     // Heading arrow pip
     final arrowPaint = Paint()
-      ..color = const Color(0xFF007AFF)
+      ..color = const Color(0xFF3A3D43)
       ..style = PaintingStyle.fill;
     final arrowStroke = Paint()
       ..color = Colors.white
@@ -482,7 +546,7 @@ class MapPuckImageGenerator {
     const center = Offset(size / 2, size / 2 + 2);
     const radius = 42.0;
 
-    Color themeColor = const Color(0xFF007AFF);
+    Color themeColor = const Color(0xFFB8BEC8);
     String icon = '⚡';
     if (skinId == 'sports_coupe') {
       themeColor = const Color(0xFFFF3B30);

@@ -182,7 +182,14 @@ class LegacyTripMapAdapter implements ITripMapController {
   }
 
   @override
-  Future<void> setRoute(List<MapCoordinate> points) async {
+  Future<void> setRoute(
+    List<MapCoordinate> points, {
+    List<double>? speedsKmh,
+    List<Color>? pointColors,
+  }) async {
+    // Multi-color gradient lines aren't supported on the flutter_map
+    // fallback; speedsKmh/pointColors are accepted only to satisfy the
+    // interface.
     _route.clear();
     _route.addAll(points);
     _notifyListeners();

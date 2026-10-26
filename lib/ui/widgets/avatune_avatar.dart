@@ -40,7 +40,9 @@ class AvatarImage extends StatelessWidget {
 
   /// Create from a stored avatar ID.
   factory AvatarImage.fromId(String avatarId, {double size = 48}) {
-    final id = avatarIds.contains(avatarId) ? avatarId : avatarIds[0];
+    final id = avatarId.startsWith('https://') || avatarId.startsWith('http://')
+        ? avatarId
+        : (avatarIds.contains(avatarId) ? avatarId : avatarIds[0]);
     return AvatarImage(avatarId: id, size: size);
   }
 
@@ -50,12 +52,25 @@ class AvatarImage extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: Image.asset(
-          avatarAssetPath(avatarId),
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-        ),
+        child: avatarId.startsWith('https://') || avatarId.startsWith('http://')
+            ? Image.network(
+                avatarId,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Image.asset(
+                  avatarAssetPath(avatarIds.first),
+                  fit: BoxFit.cover,
+                ),
+              )
+            : Image.asset(
+                avatarAssetPath(
+                  avatarIds.contains(avatarId) ? avatarId : avatarIds.first,
+                ),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+              ),
       ),
     );
   }

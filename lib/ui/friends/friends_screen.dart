@@ -12,23 +12,21 @@ import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
 import 'package:trip_pulse_ai/features/friends/friend_service.dart';
-import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/friends/friend_invite_link_service.dart';
-import 'package:trip_pulse_ai/features/maps/domain/map_config.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
+import 'package:trip_pulse_ai/features/maps/presentation/map_puck_image_generator.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/friend_interaction_sheet.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/map_identity_sheet.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/map_reactions_overlay.dart';
 import 'package:trip_pulse_ai/ui/friends/widgets/drive_together_panel.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
-import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -91,12 +89,26 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
   final MapReactionsController _reactionsController = MapReactionsController();
 
+  // Native-rendered own-position marker image (see useNativeOwnPuck in
+  // build()) — only needed for the developer mock-location path, where the
+  // real native GPS puck can't be used since it can't show a fake
+  // coordinate. Pre-generated and cached so build() stays synchronous.
+  Uint8List? _ownNativeMarkerImage;
+
+  Future<void> _refreshOwnNativeMarkerImage() async {
+    try {
+      final bytes = await MapPuckImageGenerator.generatePuckBytes(_pinIdentity);
+      if (mounted) setState(() => _ownNativeMarkerImage = bytes);
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     _startSensorStreams();
     _loadProfile();
     _loadMapStyle();
+    _refreshOwnNativeMarkerImage();
   }
 
   @override
@@ -178,6 +190,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           _pinIdentity = pinData;
         });
         _mapController?.updateLocationPuckIdentity(_pinIdentity);
+        _refreshOwnNativeMarkerImage();
       }
     } catch (_) {}
   }
@@ -195,19 +208,6 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
       _mapController?.updateLocationPuckIdentity(_pinIdentity);
       _loadProfile();
     }
-  }
-
-  void _toggleGhostMode() {
-    HapticFeedback.mediumImpact();
-    final next = !ref.read(ghostModeProvider);
-    ref.read(ghostModeProvider.notifier).setEnabled(next);
-    showAppToast(
-      context,
-      message: next
-          ? 'Ghost Mode on — your location is hidden from friends'
-          : 'Ghost Mode off — friends can see you while driving',
-      icon: next ? Icons.gps_off_rounded : Icons.gps_fixed_rounded,
-    );
   }
 
   void _recenterMap() {
@@ -234,26 +234,6 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     await _mapController?.setStyle(style.uri);
   }
 
-  Future<void> _selectMapStyle(_FriendsMapStyle style) async {
-    if (_mapStyle == style) return;
-    HapticFeedback.selectionClick();
-    setState(() => _mapStyle = style);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_mapStylePreferenceKey, style.name);
-    await _mapController?.setStyle(style.uri);
-  }
-
-  Future<void> _openMapStyleSheet() async {
-    HapticFeedback.selectionClick();
-    final selected = await showModalBottomSheet<_FriendsMapStyle>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      showDragHandle: false,
-      builder: (_) => _MapStyleSheet(selected: _mapStyle),
-    );
-    if (selected != null && mounted) await _selectMapStyle(selected);
-  }
-
   Future<void> _centerOnFriend(_FriendLivePin friend) async {
     HapticFeedback.selectionClick();
 
@@ -275,13 +255,10 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
       // in tight when the friend is nearby and zooms out automatically when
       // they're across town or in another city — no separate threshold
       // logic needed.
-      await _mapController?.fitRoute(
-        [
-          MapCoordinate(ownSample.latitude, ownSample.longitude),
-          friend.coordinate,
-        ],
-        padding: 90,
-      );
+      await _mapController?.fitRoute([
+        MapCoordinate(ownSample.latitude, ownSample.longitude),
+        friend.coordinate,
+      ], padding: 90);
     } else {
       await _mapController?.setCamera(
         MapCameraState(center: friend.coordinate, zoom: 15.2),
@@ -373,16 +350,10 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => _AddFriendSheet(
-        onAdd: (query) async {
-          final service = ref.read(friendServiceProvider);
-          final matches = await service.search(query);
-          if (matches.isEmpty) {
-            throw StateError('No available driver found with that username.');
-          }
-          final friend = matches.first;
-          await service.sendRequest(friend.uid);
-          return friend.displayName;
-        },
+        onSearch: (query) =>
+            ref.read(friendServiceProvider).searchPrefix(query),
+        onAddProfile: (profile) =>
+            ref.read(friendServiceProvider).sendRequest(profile.uid),
         onRedeemInvite: (token) async {
           await ref.read(friendServiceProvider).redeemInviteToken(token);
         },
@@ -404,17 +375,36 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     // mechanism as the Active Drive dashboard — so it pans/rotates in
     // lockstep with the map instead of lagging behind a Flutter overlay
     // reprojected after each camera move. The developer mock-location tool
-    // can't drive the native puck (it only reflects true device GPS), so
-    // mock mode keeps the Flutter overlay marker as a fallback.
+    // can't drive the native puck (it only reflects true device GPS), but
+    // it CAN drive a native PointAnnotation (nativeOwnMarker below) — an
+    // arbitrary-coordinate marker owned by the map engine itself, so it
+    // gets the same zero-lag tracking the real puck has, instead of the
+    // Flutter-overlay marker that kept visibly snapping during a pan.
     final useNativeOwnPuck = ownSample != null && !ownSample.isMock;
-    final ownMarker = useNativeOwnPuck
-        ? null
-        : buildOwnLocationMarker(
+    final markerImage = _ownNativeMarkerImage;
+    final nativeOwnMarker =
+        (!useNativeOwnPuck && ownCoordinate != null && markerImage != null)
+        ? NativeMapMarker(
+            id: '__triprank_self__',
+            coordinate: ownCoordinate,
+            image: markerImage,
+            rotationDeg: _deviceHeading.value,
+            // Live compass — pushed straight to the native annotation,
+            // throttled, without rebuilding this whole screen on every tick.
+            rotationListenable: _deviceHeading,
+          )
+        : null;
+    // Fallback only for the brief window before the native marker image has
+    // finished generating (or on the legacy flutter_map provider, which has
+    // no native annotation layer at all).
+    final ownMarker = (!useNativeOwnPuck && nativeOwnMarker == null)
+        ? buildOwnLocationMarker(
             location: ownLocation,
             avatarId: _avatarId,
             fallbackHeading: _deviceHeading.value,
             headingListenable: _deviceHeading,
-          );
+          )
+        : null;
     final requestsState = ref.watch(incomingFriendRequestsProvider);
     final presenceState = ref.watch(friendPresenceProvider);
     final friendProfiles = friendsState.valueOrNull ?? const <FriendProfile>[];
@@ -470,6 +460,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
               initialCenter: ownCoordinate,
               initialZoom: 14.2,
               cameraMode: MapCameraMode.free,
+              nativeMarkers: [?nativeOwnMarker],
               customMarkers: [
                 ?ownMarker,
                 for (final friend in activeFriends)
@@ -510,49 +501,9 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  // Top-Left Pill: [🚗 TripRank]
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF14161B).withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        width: 0.8,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('🚗', style: TextStyle(fontSize: 14)),
-                        SizedBox(width: 8),
-                        Text(
-                          'TripRank',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  // Top-Right: Open-Source Cardinal Compass (North / South / East / West)
+                  // Open-Source Cardinal Compass (North / South / East / West)
                   ValueListenableBuilder<double>(
                     valueListenable: _deviceHeading,
                     builder: (context, heading, child) => _MapCompassWidget(
@@ -563,25 +514,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
                   const SizedBox(width: 10),
 
-                  // Top-Right: Ghost Mode — privacy-critical, so it lives
-                  // here in addition to Profile > Privacy rather than only
-                  // being reachable through a settings menu.
-                  _GhostModeMapButton(
-                    enabled: ref.watch(ghostModeProvider),
-                    onTap: _toggleGhostMode,
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // Top-Right: Map Style / Layers Button
-                  _CircleFloatingButton(
-                    icon: Icons.layers_rounded,
-                    onTap: _openMapStyleSheet,
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // Top-Right: Recenter GPS Button
+                  // Recenter GPS Button
                   _CircleFloatingButton(
                     icon: Icons.navigation_rounded,
                     onTap: _recenterMap,
@@ -1559,54 +1492,6 @@ class _MapFriendPin extends StatelessWidget {
 // Floating Circular Action Button
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _GhostModeMapButton extends StatelessWidget {
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _GhostModeMapButton({required this.enabled, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    // Unmistakably different when active — this hides your live location
-    // from friends, so it shouldn't be possible to leave on by accident.
-    const activeColor = Color(0xFFB978FF);
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: enabled
-              ? activeColor.withValues(alpha: 0.22)
-              : const Color(0xFF14161B).withValues(alpha: 0.92),
-          border: Border.all(
-            color: enabled
-                ? activeColor
-                : Colors.white.withValues(alpha: 0.12),
-            width: enabled ? 1.4 : 0.8,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: enabled
-                  ? activeColor.withValues(alpha: 0.45)
-                  : Colors.black.withValues(alpha: 0.4),
-              blurRadius: enabled ? 14 : 10,
-              spreadRadius: enabled ? 1 : 0,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Icon(
-          enabled ? Icons.gps_off_rounded : Icons.gps_fixed_rounded,
-          color: enabled ? activeColor : Colors.white,
-          size: 20,
-        ),
-      ),
-    );
-  }
-}
-
 class _CircleFloatingButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -1645,13 +1530,17 @@ class _CircleFloatingButton extends StatelessWidget {
 // Add / Search Friend Modal Sheet
 // ─────────────────────────────────────────────────────────────────────────────
 
+enum _AddFriendTab { search, inviteLink }
+
 class _AddFriendSheet extends StatefulWidget {
-  final Future<String> Function(String query) onAdd;
+  final Future<List<FriendProfile>> Function(String query) onSearch;
+  final Future<void> Function(FriendProfile profile) onAddProfile;
   final Future<void> Function(String token) onRedeemInvite;
   final VoidCallback onShareInvite;
 
   const _AddFriendSheet({
-    required this.onAdd,
+    required this.onSearch,
+    required this.onAddProfile,
     required this.onRedeemInvite,
     required this.onShareInvite,
   });
@@ -1661,9 +1550,103 @@ class _AddFriendSheet extends StatefulWidget {
 }
 
 class _AddFriendSheetState extends State<_AddFriendSheet> {
-  final _controller = TextEditingController();
-  bool _isSending = false;
-  String? _error;
+  _AddFriendTab _tab = _AddFriendTab.search;
+
+  // Search tab — live, debounced prefix search; results stay listed after
+  // adding (as "Sent") instead of closing the sheet, so one session can add
+  // several friends in a row.
+  final _searchController = TextEditingController();
+  Timer? _debounce;
+  List<FriendProfile> _results = const [];
+  bool _isSearching = false;
+  String? _searchError;
+  final Set<String> _sendingUids = {};
+  final Set<String> _sentUids = {};
+
+  // Invite Link tab
+  final _inviteController = TextEditingController();
+  bool _isRedeeming = false;
+  String? _inviteError;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    _inviteController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    final query = value.trim();
+    if (query.length < 2) {
+      setState(() {
+        _results = const [];
+        _isSearching = false;
+        _searchError = null;
+      });
+      return;
+    }
+    // A pasted invite link isn't a username — catch it here with a specific,
+    // actionable message instead of sending it to the search query, where it
+    // isn't just "no results" (it previously tripped a raw Firestore SDK
+    // parsing error, since a URL isn't a valid query argument shape).
+    if (tripRankInviteTokenFromText(query) != null) {
+      setState(() {
+        _results = const [];
+        _isSearching = false;
+        _searchError =
+            'That\'s an invite link, not a username — switch to the Invite Link tab to use it.';
+      });
+      return;
+    }
+    setState(() => _isSearching = true);
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final matches = await widget.onSearch(query);
+        if (!mounted) return;
+        setState(() {
+          _results = matches;
+          _isSearching = false;
+          _searchError = matches.isEmpty ? 'No drivers found.' : null;
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _isSearching = false;
+          _searchError = userFriendlyErrorMessage(error);
+        });
+      }
+    });
+  }
+
+  Future<void> _addProfile(FriendProfile profile) async {
+    if (_sendingUids.contains(profile.uid) || _sentUids.contains(profile.uid)) {
+      return;
+    }
+    setState(() => _sendingUids.add(profile.uid));
+    try {
+      await widget.onAddProfile(profile);
+      if (!mounted) return;
+      setState(() {
+        _sendingUids.remove(profile.uid);
+        _sentUids.add(profile.uid);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _sendingUids.remove(profile.uid));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF1E2128),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            userFriendlyErrorMessage(error),
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _pasteFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -1671,63 +1654,49 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
     if (!mounted) return;
     if (tripRankInviteTokenFromText(value) == null) {
       setState(
-        () =>
-            _error = 'Your clipboard does not contain a TripRank invite link.',
+        () => _inviteError =
+            'Your clipboard does not contain a TripRank invite link.',
       );
       return;
     }
-    _controller.text = value;
-    _controller.selection = TextSelection.collapsed(offset: value.length);
-    setState(() => _error = null);
+    _inviteController.text = value;
+    _inviteController.selection = TextSelection.collapsed(offset: value.length);
+    setState(() => _inviteError = null);
   }
 
-  Future<void> _sendRequest() async {
-    final query = _controller.text.trim();
+  Future<void> _redeemInvite() async {
+    final query = _inviteController.text.trim();
     final inviteToken = tripRankInviteTokenFromText(query);
-    if (_isSending) return;
-    if (inviteToken == null && query.length < 4) {
-      setState(() => _error = 'Enter at least 4 username characters.');
+    if (_isRedeeming) return;
+    if (inviteToken == null) {
+      setState(() => _inviteError = 'Paste a valid TripRank invite link.');
       return;
     }
     setState(() {
-      _isSending = true;
-      _error = null;
+      _isRedeeming = true;
+      _inviteError = null;
     });
     try {
-      final String successMessage;
-      if (inviteToken != null) {
-        await widget.onRedeemInvite(inviteToken);
-        successMessage = 'You are now connected on TripRank.';
-      } else {
-        final name = await widget.onAdd(query);
-        successMessage = 'Friend request sent to $name';
-      }
+      await widget.onRedeemInvite(inviteToken);
       if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: const Color(0xFF1E2128),
+        const SnackBar(
+          backgroundColor: Color(0xFF1E2128),
           behavior: SnackBarBehavior.floating,
           content: Text(
-            successMessage,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
+            'You are now connected on TripRank.',
+            style: TextStyle(color: Colors.white, fontSize: 13),
           ),
         ),
       );
     } catch (error) {
       if (!mounted) return;
-      final message = userFriendlyErrorMessage(error);
       setState(() {
-        _isSending = false;
-        _error = message;
+        _isRedeeming = false;
+        _inviteError = userFriendlyErrorMessage(error);
       });
     }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
@@ -1739,6 +1708,9 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
         24,
         MediaQuery.of(context).viewInsets.bottom + 24,
       ),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.82,
+      ),
       decoration: const BoxDecoration(
         color: Color(0xFF14161C),
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
@@ -1748,144 +1720,427 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Add Friends',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-            ),
+              GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 18),
-          const Text(
-            'Add Friends',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           Text(
-            'Search by username or paste a TripRank invite link.',
+            'Connect with friends to see their drives, compare stats and drive together.',
             style: TextStyle(
               fontSize: 13,
               color: Colors.white.withValues(alpha: 0.55),
             ),
           ),
           const SizedBox(height: 18),
+
+          // Search / Invite Link tab toggle
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: const Color(0xFF1C2028),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
             ),
-            child: TextField(
-              controller: _controller,
-              enabled: !_isSending,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _sendRequest(),
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'Username or invite link',
-                hintStyle: const TextStyle(
-                  color: Color(0xFF5A6275),
-                  fontSize: 13,
-                ),
-                border: InputBorder.none,
-                icon: const Icon(
-                  Icons.search_rounded,
-                  color: Color(0xFF5A6275),
-                  size: 20,
-                ),
-                suffixIcon: IconButton(
-                  tooltip: 'Paste invite link',
-                  onPressed: _isSending ? null : _pasteFromClipboard,
-                  icon: const Icon(
-                    Icons.content_paste_rounded,
-                    color: Color(0xFFB7BBC6),
-                    size: 19,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _AddFriendTabButton(
+                    label: 'Search',
+                    icon: Icons.search_rounded,
+                    selected: _tab == _AddFriendTab.search,
+                    onTap: () => setState(() => _tab = _AddFriendTab.search),
                   ),
+                ),
+                Expanded(
+                  child: _AddFriendTabButton(
+                    label: 'Invite Link',
+                    icon: Icons.link_rounded,
+                    selected: _tab == _AddFriendTab.inviteLink,
+                    onTap: () =>
+                        setState(() => _tab = _AddFriendTab.inviteLink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          Flexible(
+            child: _tab == _AddFriendTab.search
+                ? _buildSearchTab()
+                : _buildInviteLinkTab(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchTab() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C2028),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          ),
+          child: TextField(
+            controller: _searchController,
+            textInputAction: TextInputAction.search,
+            onChanged: _onSearchChanged,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: const InputDecoration(
+              hintText: 'Enter username',
+              hintStyle: TextStyle(color: Color(0xFF5A6275), fontSize: 13),
+              border: InputBorder.none,
+              icon: Icon(
+                Icons.search_rounded,
+                color: Color(0xFF5A6275),
+                size: 20,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_isSearching)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white54,
+                ),
+              ),
+            ),
+          )
+        else if (_searchError != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              _searchError!,
+              style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 13),
+            ),
+          )
+        else if (_results.isNotEmpty)
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              itemCount: _results.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final profile = _results[index];
+                return _FriendSearchResultTile(
+                  profile: profile,
+                  isSending: _sendingUids.contains(profile.uid),
+                  isSent: _sentUids.contains(profile.uid),
+                  onAdd: () => _addProfile(profile),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildInviteLinkTab() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Paste a TripRank invite link to connect instantly, or share your own link with a friend.',
+          style: TextStyle(
+            fontSize: 13,
+            color: Colors.white.withValues(alpha: 0.55),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C2028),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          ),
+          child: TextField(
+            controller: _inviteController,
+            enabled: !_isRedeeming,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _redeemInvite(),
+            onChanged: (_) {
+              if (_inviteError != null) setState(() => _inviteError = null);
+            },
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Paste invite link',
+              hintStyle: const TextStyle(
+                color: Color(0xFF5A6275),
+                fontSize: 13,
+              ),
+              border: InputBorder.none,
+              icon: const Icon(
+                Icons.link_rounded,
+                color: Color(0xFF5A6275),
+                size: 20,
+              ),
+              suffixIcon: IconButton(
+                tooltip: 'Paste invite link',
+                onPressed: _isRedeeming ? null : _pasteFromClipboard,
+                icon: const Icon(
+                  Icons.content_paste_rounded,
+                  color: Color(0xFFB7BBC6),
+                  size: 19,
                 ),
               ),
             ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 12),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: _isSending ? null : _sendRequest,
-                  child: Container(
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Center(
-                      child: _isSending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
-                          : const Text(
-                              'Connect',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.black,
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              GestureDetector(
-                onTap: () {
-                  Navigator.of(context).pop();
-                  widget.onShareInvite();
-                },
+        ),
+        if (_inviteError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _inviteError!,
+            style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 12),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: _isRedeeming ? null : _redeemInvite,
                 child: Container(
                   height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF242730),
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                    ),
                   ),
-                  child: const Center(
-                    child: Text(
-                      'Share Link 🔗',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
+                  child: Center(
+                    child: _isRedeeming
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Text(
+                            'Connect',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.black,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onShareInvite();
+              },
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF242730),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: const Center(
+                  child: Text(
+                    'Share Link 🔗',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
                     ),
                   ),
                 ),
               ),
-            ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AddFriendTabButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _AddFriendTabButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF2A2F3A) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? Colors.white : const Color(0xFF8A8F9C),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : const Color(0xFF8A8F9C),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FriendSearchResultTile extends StatelessWidget {
+  final FriendProfile profile;
+  final bool isSending;
+  final bool isSent;
+  final VoidCallback onAdd;
+
+  const _FriendSearchResultTile({
+    required this.profile,
+    required this.isSending,
+    required this.isSent,
+    required this.onAdd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF191C24),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+      ),
+      child: Row(
+        children: [
+          AvatarImage.fromId(profile.avatarId, size: 40),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  profile.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (profile.username != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '@${profile.username}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.5),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          GestureDetector(
+            onTap: isSending || isSent ? null : onAdd,
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: isSent ? const Color(0xFF242730) : Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: isSent
+                    ? Border.all(color: Colors.white.withValues(alpha: 0.14))
+                    : null,
+              ),
+              child: Center(
+                child: isSending
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.black,
+                        ),
+                      )
+                    : Text(
+                        isSent ? 'Sent' : 'Add',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: isSent ? Colors.white70 : Colors.black,
+                        ),
+                      ),
+              ),
+            ),
           ),
         ],
       ),
@@ -2305,186 +2560,4 @@ enum _FriendsMapStyle {
     required this.icon,
     required this.uri,
   });
-}
-
-class _MapStyleSheet extends StatelessWidget {
-  final _FriendsMapStyle selected;
-
-  const _MapStyleSheet({required this.selected});
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        margin: const EdgeInsets.all(10),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: BoxDecoration(
-          color: const Color(0xFF171719),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Map style',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Choose how your map looks.',
-              style: TextStyle(color: Color(0xFF8E8E93), fontSize: 14),
-            ),
-            const SizedBox(height: 18),
-            for (final style in _FriendsMapStyle.values) ...[
-              _MapStyleOption(
-                style: style,
-                isSelected: style == selected,
-                onTap: () => Navigator.of(context).pop(style),
-              ),
-              if (style != _FriendsMapStyle.values.last)
-                const SizedBox(height: 10),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MapStyleOption extends StatelessWidget {
-  final _FriendsMapStyle style;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _MapStyleOption({
-    required this.style,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  String get _previewUrl {
-    final stylePath = style.uri.replaceFirst('mapbox://styles/', '');
-    final token = MapConfig.defaults.mapboxAccessToken;
-    return 'https://api.mapbox.com/styles/v1/$stylePath/static/'
-        '-122.4194,37.7749,13.2,0/240x144@2x?access_token=$token';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF222224),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: isSelected ? Colors.white : Colors.white10,
-          width: isSelected ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 104,
-                  height: 66,
-                  child: Image.network(
-                    _previewUrl,
-                    fit: BoxFit.cover,
-                    filterQuality: FilterQuality.medium,
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return _MapStylePreviewFallback(style: style);
-                    },
-                    errorBuilder: (context, error, stackTrace) =>
-                        _MapStylePreviewFallback(style: style),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      style.label,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      style.description,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                color: isSelected ? Colors.white : Colors.white24,
-                size: 22,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MapStylePreviewFallback extends StatelessWidget {
-  final _FriendsMapStyle style;
-
-  const _MapStylePreviewFallback({required this.style});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = switch (style) {
-      _FriendsMapStyle.dark => const [Color(0xFF25282C), Color(0xFF08090A)],
-      _FriendsMapStyle.tripRank => const [Color(0xFF233044), Color(0xFF090B10)],
-      _FriendsMapStyle.satellite => const [
-        Color(0xFF53634C),
-        Color(0xFF172119),
-      ],
-    };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: colors,
-        ),
-      ),
-      child: Center(child: Icon(style.icon, color: Colors.white70, size: 24)),
-    );
-  }
 }

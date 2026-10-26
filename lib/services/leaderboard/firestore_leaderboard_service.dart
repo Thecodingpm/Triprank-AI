@@ -154,13 +154,10 @@ class FirestoreLeaderboardService {
       }
 
       // Sort by criteria
-      if (criteria == RankingCriteria.topSpeed) {
-        // Query active leaderboard drivers so all existing drivers
-        // (including legacy profiles where maxSpeedKmh was not indexed/saved yet) are fetched
-        query = query.orderBy('totalDistanceKm', descending: true).limit(60);
-      } else {
-        query = query.orderBy(sortField, descending: true).limit(50);
-      }
+      // Query the selected metric itself. Ordering speed by distance first
+      // could omit a legitimate fast driver who was outside the top-distance
+      // page, and it pulled legacy profiles with no speed into the board.
+      query = query.orderBy(sortField, descending: true).limit(50);
 
       final snapshot = await query.get();
       rawDocs = snapshot.docs
@@ -237,6 +234,23 @@ class FirestoreLeaderboardService {
       }
     }
 
+    // A leaderboard position is earned only after a user records a positive
+    // value for the selected metric. Ranking zero-value profiles produced
+    // arbitrary positions such as #51 and made the legacy speed board look
+    // as if dozens of drivers were tied at 0 km/h.
+    rawDocs = rawDocs.where((data) {
+      return switch (criteria) {
+        RankingCriteria.driverScore =>
+          ((data['driverScore'] as num?)?.toDouble() ?? 0) > 0,
+        RankingCriteria.totalDistance =>
+          ((data['totalDistanceKm'] as num?)?.toDouble() ?? 0) > 0,
+        RankingCriteria.challengePoints =>
+          ((data['challengePoints'] as num?)?.toDouble() ?? 0) > 0,
+        RankingCriteria.topSpeed => resolveDriverSpeed(data) > 0,
+      };
+    }).toList();
+
+    // Filtering changes positions, so ranks must be assigned afterwards.
     final realEntries = rawDocs.asMap().entries.map((mapEntry) {
       final data = mapEntry.value;
       final rank = mapEntry.key + 1;

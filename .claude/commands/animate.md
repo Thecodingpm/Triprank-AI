@@ -1,0 +1,1 @@
+Use `flutter-animation` and the project `flutter-project` skill. Inspect the existing screen and design language, choose the simplest native Flutter primitive, implement purposeful motion, and verify timing, accessibility, and performance.

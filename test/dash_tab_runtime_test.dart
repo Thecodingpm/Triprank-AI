@@ -8,6 +8,8 @@ import 'package:trip_pulse_ai/routing/main_navigation_shell.dart';
 import 'package:trip_pulse_ai/features/live_drive/presentation/live_drive_screen.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_screen.dart';
 
+import 'support/dashboard_trips.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -54,7 +56,10 @@ void main() {
       );
 
       await tester.pumpWidget(
-        ProviderScope(child: MaterialApp.router(routerConfig: testRouter)),
+        ProviderScope(
+          overrides: [withOneTrip],
+          child: MaterialApp.router(routerConfig: testRouter),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));

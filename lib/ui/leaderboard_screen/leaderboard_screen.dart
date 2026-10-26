@@ -169,7 +169,6 @@ class LeaderboardScreen extends ConsumerWidget {
                       : _LeaderboardBody(
                           entries: state.entries,
                           criteria: state.criteria,
-                          currentUserRank: state.currentUserRank,
                         ),
                 ),
 
@@ -621,18 +620,23 @@ class _CriteriaSelector extends StatelessWidget {
 class _LeaderboardBody extends StatelessWidget {
   final List<LeaderboardEntry> entries;
   final RankingCriteria criteria;
-  final int? currentUserRank;
 
-  const _LeaderboardBody({
-    required this.entries,
-    required this.criteria,
-    required this.currentUserRank,
-  });
+  const _LeaderboardBody({required this.entries, required this.criteria});
 
   @override
   Widget build(BuildContext context) {
-    final topThree = entries.length >= 3 ? entries.sublist(0, 3) : entries;
-    final rest = entries.length > 3 ? entries.sublist(3) : <LeaderboardEntry>[];
+    final rankedEntries = entries.where((entry) => entry.rank > 0).toList();
+    final currentUser = entries
+        .where((entry) => entry.isCurrentUser)
+        .firstOrNull;
+    final topThree = rankedEntries.length >= 3
+        ? rankedEntries.sublist(0, 3)
+        : <LeaderboardEntry>[];
+    final rest = rankedEntries.length > 3
+        ? rankedEntries.sublist(3)
+        : rankedEntries.length < 3
+        ? rankedEntries
+        : <LeaderboardEntry>[];
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
@@ -647,18 +651,49 @@ class _LeaderboardBody extends StatelessWidget {
         ],
 
         // ── Your rank sticky card ──
-        if (currentUserRank != null && currentUserRank! > 3) ...[
+        if (currentUser != null &&
+            (currentUser.rank == 0 || currentUser.rank > 3)) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _YourRankCard(
-              entry: entries.firstWhere(
-                (e) => e.rank == currentUserRank,
-                orElse: () => entries.first,
-              ),
-              criteria: criteria,
-            ),
+            child: _YourRankCard(entry: currentUser, criteria: criteria),
           ),
           const SizedBox(height: 8),
+        ],
+
+        if (rankedEntries.isEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 32, 32, 20),
+            child: Column(
+              children: [
+                Icon(
+                  criteria == RankingCriteria.topSpeed
+                      ? Icons.speed_rounded
+                      : Icons.route_rounded,
+                  size: 30,
+                  color: Colors.white.withValues(alpha: 0.35),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'No qualifying drives yet',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Complete a recorded drive to enter this ranking.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.45),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
 
         // ── Rest of list ──
@@ -743,7 +778,13 @@ class _PodiumSlot extends ConsumerWidget {
     final unit = ref.watch(unitProvider);
     final isFirst = rank == 1;
     final gaugeSize = isFirst ? 80.0 : 64.0;
-    final score = entry.driverScore;
+    final metricValue = entry.valueFor(criteria);
+    final progress = switch (criteria) {
+      RankingCriteria.driverScore => metricValue / 100,
+      RankingCriteria.totalDistance => metricValue / 1000,
+      RankingCriteria.challengePoints => metricValue / 1000,
+      RankingCriteria.topSpeed => metricValue / 280,
+    };
 
     return SizedBox(
       height: height,
@@ -797,15 +838,20 @@ class _PodiumSlot extends ConsumerWidget {
             width: gaugeSize,
             height: gaugeSize,
             child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: (score / 100).clamp(0.0, 1.0)),
+              tween: Tween(begin: 0, end: progress.clamp(0.0, 1.0)),
               duration: const Duration(milliseconds: 1000),
               curve: Curves.easeOutCubic,
               builder: (context, progress, _) {
-                final displayVal = criteria == RankingCriteria.totalDistance
-                    ? unit.distance(entry.totalDistanceKm).toStringAsFixed(0)
-                    : (criteria == RankingCriteria.challengePoints
-                          ? entry.challengePoints.toString()
-                          : score.toInt().toString());
+                final displayVal = switch (criteria) {
+                  RankingCriteria.driverScore =>
+                    entry.driverScore.toInt().toString(),
+                  RankingCriteria.totalDistance =>
+                    unit.distance(entry.totalDistanceKm).toStringAsFixed(0),
+                  RankingCriteria.challengePoints =>
+                    entry.challengePoints.toString(),
+                  RankingCriteria.topSpeed =>
+                    unit.speed(entry.maxSpeedKmh).toStringAsFixed(0),
+                };
                 return CustomPaint(
                   painter: _MiniArcPainter(
                     progress: progress,
@@ -997,7 +1043,7 @@ class _YourRankCard extends ConsumerWidget {
           SizedBox(
             width: 36,
             child: Text(
-              '#${entry.rank}',
+              entry.rank > 0 ? '#${entry.rank}' : '—',
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w900,
@@ -1023,7 +1069,7 @@ class _YourRankCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'YOU',
+                  entry.rank > 0 ? 'YOU' : 'YOU · UNRANKED',
                   style: TextStyle(
                     fontSize: 8,
                     fontWeight: FontWeight.w900,

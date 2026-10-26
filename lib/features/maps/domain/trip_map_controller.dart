@@ -43,7 +43,16 @@ abstract interface class ITripMapController {
   Future<void> recenter({double? zoom, double? pitch});
 
   /// Set the full route geometry.
-  Future<void> setRoute(List<MapCoordinate> points);
+  ///
+  /// [pointColors] (one per point, e.g. driving quality) colors the line
+  /// point-by-point. Otherwise [speedsKmh] colors it by recorded speed when
+  /// the theme has [TripMapTheme.speedColorBands]. Implementations that
+  /// can't draw multi-color lines ignore both.
+  Future<void> setRoute(
+    List<MapCoordinate> points, {
+    List<double>? speedsKmh,
+    List<Color>? pointColors,
+  });
 
   /// Incrementally append a clean GPS point to the existing route.
   Future<void> appendRoutePoint(MapCoordinate point);

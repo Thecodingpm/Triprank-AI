@@ -103,15 +103,29 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                                 if (isPro) ...[
                                   const SizedBox(width: 8),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFFFB800).withValues(alpha: 0.15),
+                                      color: const Color(
+                                        0xFFFFB800,
+                                      ).withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: const Color(0xFFFFB800).withValues(alpha: 0.4)),
+                                      border: Border.all(
+                                        color: const Color(
+                                          0xFFFFB800,
+                                        ).withValues(alpha: 0.4),
+                                      ),
                                     ),
                                     child: const Text(
                                       'PRO',
-                                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 0.8, color: Color(0xFFFFB800)),
+                                      style: TextStyle(
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.8,
+                                        color: Color(0xFFFFB800),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -120,7 +134,11 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                             const SizedBox(height: 2),
                             Text(
                               'LVL ${ds.level}  ·  ${ds.xp} XP',
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF555555), letterSpacing: 0.3),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF555555),
+                                letterSpacing: 0.3,
+                              ),
                             ),
                           ],
                         ),
@@ -134,7 +152,11 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                             shape: BoxShape.circle,
                             border: Border.all(color: const Color(0xFF282828)),
                           ),
-                          child: const Icon(Icons.settings_rounded, color: Colors.white, size: 16),
+                          child: const Icon(
+                            Icons.settings_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ),
                       ),
                     ],
@@ -203,19 +225,6 @@ class _YouScreenState extends ConsumerState<YouScreen> {
 
                         const SizedBox(height: 20),
 
-                        // COMPETE
-                        _SectionLabel(label: 'COMPETE'),
-                        const SizedBox(height: 8),
-                        _MenuItem(
-                          icon: Icons.sports_motorsports_rounded,
-                          label: '1V1 DRIVER BATTLE',
-                          subtitle: 'Coming soon',
-                          isAccent: false,
-                          onTap: () => _showDriverBattleComingSoon(context),
-                        ),
-
-                        const SizedBox(height: 20),
-
                         // ACCOUNT
                         _SectionLabel(label: 'ACCOUNT'),
                         const SizedBox(height: 8),
@@ -255,7 +264,11 @@ class _StatBox extends StatelessWidget {
   final String value;
   final IconData icon;
 
-  const _StatBox({required this.label, required this.value, required this.icon});
+  const _StatBox({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -345,8 +358,8 @@ class _MenuItem extends StatelessWidget {
     final accentColor = isGold
         ? const Color(0xFFFFB800)
         : isAccent
-            ? const Color(0xFFFFB800)
-            : null;
+        ? const Color(0xFFFFB800)
+        : null;
 
     return GestureDetector(
       onTap: onTap,
@@ -380,11 +393,7 @@ class _MenuItem extends StatelessWidget {
                   width: 0.8,
                 ),
               ),
-              child: Icon(
-                icon,
-                color: accentColor ?? Colors.white70,
-                size: 17,
-              ),
+              child: Icon(icon, color: accentColor ?? Colors.white70, size: 17),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -404,7 +413,10 @@ class _MenuItem extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: const TextStyle(fontSize: 11, color: Colors.white38),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.white38,
+                      ),
                     ),
                   ],
                 ],
@@ -412,7 +424,9 @@ class _MenuItem extends StatelessWidget {
             ),
             Icon(
               Icons.chevron_right_rounded,
-              color: accentColor?.withValues(alpha: 0.6) ?? const Color(0xFF333333),
+              color:
+                  accentColor?.withValues(alpha: 0.6) ??
+                  const Color(0xFF333333),
               size: 18,
             ),
           ],
@@ -429,7 +443,9 @@ class _MenuItem extends StatelessWidget {
 class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white..strokeWidth = 0.5;
+    final paint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 0.5;
     const step = 50.0;
     for (double x = 0; x < size.width; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
@@ -441,103 +457,4 @@ class _GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-void _showDriverBattleComingSoon(BuildContext context) {
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: const Color(0xFF0F1117),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF1B1E28),
-                border: Border.all(
-                  color: const Color(0xFFE5A93C).withValues(alpha: 0.3),
-                  width: 1.5,
-                ),
-              ),
-              child: const Icon(
-                Icons.sports_motorsports_rounded,
-                color: Color(0xFFE5A93C),
-                size: 26,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '1V1 DRIVER BATTLE',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 2.5,
-                color: const Color(0xFFE5A93C).withValues(alpha: 0.9),
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'COMING SOON',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Challenge friends to real-time sprint battles and live ghost comparisons. Coming soon in a future update.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: Colors.white.withValues(alpha: 0.55),
-              ),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF1E222D),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text(
-                  'GOT IT',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

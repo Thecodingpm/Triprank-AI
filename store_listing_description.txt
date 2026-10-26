@@ -1,0 +1,49 @@
+SHORT DESCRIPTION (80 char max, 70 used):
+GPS speedometer, AI driver score, trip tracker & 1v1 driving battles
+
+FULL DESCRIPTION:
+
+TripRank AI turns every drive into a performance one. It's your all-in-one GPS speedometer, windshield HUD, trip tracker, driving score app, and AI driving coach — everything a real driver needs, in one app.
+
+Track your speed with a high-accuracy GPS speedometer, measure real-time G-force through every corner, and get an instant AI driver score after every trip. Whether you're commuting, road-tripping, or racing a friend, TripRank AI gives you the telemetry and insights to drive safer, smoother, and smarter.
+
+🏎️ GPS SPEEDOMETER & WINDSHIELD HUD
+Flip your phone face-up on the dash and TripRank AI becomes a true cockpit HUD — a mirrored, pure-black display built for night driving, with zero glare and 5 gauge color themes (Amber Gold, Cyber Cyan, Track Red, Ghost White, and Mono) to match your car's interior.
+• High-accuracy GPS speedometer, readable at a glance
+• Mirrored Windshield HUD mode for night driving
+• Live G-force meter — track cornering, acceleration, and braking forces as they happen
+• Real-time haptic alerts for harsh braking, sharp cornering, rapid acceleration, speeding, and phone use while driving
+[IF LIVE] • CarPlay support — your speed, HUD, and live trip data right on your car's display
+
+📊 DRIVER SCORE, AI COACH & ANALYTICS
+Every trip you record feeds TripRank's driving score engine. Get an instant 0–100 driver score, then let your AI coach break down what happened — daily insights, weekly performance reports, and trip-by-trip feedback that actually explains your driving, not just rates it.
+• 0–100 driver score after every trip
+• Personalized AI coaching targeting your specific driving habits
+• Daily insights and weekly performance reports
+• Export full trip reports as PDF
+• Complete trip logs: top speed, average pace, total distance, elevation, and drive duration
+
+🗺️ SPEED-COLORED TRIP REPLAY & LIVE 3D MAP
+Relive every drive on a color-coded route that shows exactly where you accelerated, cruised, or braked, with event markers at every hard brake or sharp corner. While you're driving, track your route live on a tilted, real-time 3D map.
+• Speed-colored trip replay with full event timeline
+• Live 3D map view while driving
+• Export and share trip summaries and telemetry cards with friends or your car club
+
+⏱️ 1v1 DRIVING BATTLES WITH FRIENDS
+Challenge a friend head-to-head with a simple room code and go head-to-head in a real-time sprint, with an F1-style synchronized lights-out start and live GPS delta tracking.
+• Room-code battles against friends
+• F1-style lights-out countdown start with live GPS delta tracking
+• See friends' live location and driving activity
+
+👑 XP, ACHIEVEMENTS & LEADERBOARDS
+Every smooth, safe drive earns you XP. Build a streak, unlock achievements, and climb the leaderboard.
+• Earn XP for smooth throttle control and safe-driving streaks
+• Unlock achievement badges
+• Climb city and global driver leaderboards
+
+🔒 PRIVATE BY DESIGN
+Your location and trip history stay private and are never sold. Go invisible to friends anytime with Ghost Mode, or keep your drives off the leaderboard entirely with one toggle — your data, your call.
+
+Whether you're a daily commuter trying to drive smoother, a road-tripper who wants a record of every mile, or a friend group that turns every drive into friendly competition, TripRank AI is the GPS speedometer, HUD, driver score, and trip tracker built for you.
+
+Download TripRank AI now and find your true driver score.

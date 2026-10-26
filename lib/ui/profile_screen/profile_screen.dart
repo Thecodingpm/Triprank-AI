@@ -1,7 +1,6 @@
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
 import 'package:trip_pulse_ai/features/driver_score/viewmodel/driver_score_viewmodel.dart';
 import 'package:trip_pulse_ai/features/trip_history/viewmodel/trip_history_viewmodel.dart';
-import 'package:trip_pulse_ai/ui/demo_trip/demo_trip_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -27,6 +26,7 @@ import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/ui/profile_screen/developer_location_sheet.dart';
 import 'package:trip_pulse_ai/features/trip_recording/developer/developer_drive_simulator.dart';
+import 'package:trip_pulse_ai/ui/widgets/referral_code_sheet.dart';
 
 // ── Settings Preferences Keys ──
 class _PrefKeys {
@@ -492,194 +492,110 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                               const SizedBox(height: 24),
 
-                              // Demo trips preview — always available (not
-                              // gated behind developer tools) so the app's
-                              // trips/stats/rank can be previewed without a
-                              // real test drive.
-                              Builder(
-                                builder: (context) {
-                                  final isDemoActive = ref.watch(
-                                    demoTripEnabledProvider,
-                                  );
-                                  return _SettingsCard(
-                                    children: [
-                                      _SettingsTile(
-                                        icon: Icons.route_outlined,
-                                        title: 'Demo trips',
-                                        subtitle: isDemoActive
-                                            ? '5 sample drives active across the app'
-                                            : 'Preview the app with 5 sample drives',
-                                        trailing: _SettingsSwitch(
-                                          value: isDemoActive,
-                                          onChanged: (val) {
-                                            ref
-                                                    .read(
-                                                      demoTripEnabledProvider
-                                                          .notifier,
-                                                    )
-                                                    .state =
-                                                val;
-                                          },
-                                        ),
-                                        onTap: () {
-                                          final next = !ref.read(
-                                            demoTripEnabledProvider,
-                                          );
-                                          ref
-                                                  .read(
-                                                    demoTripEnabledProvider
-                                                        .notifier,
-                                                  )
-                                                  .state =
-                                              next;
-                                        },
-                                      ),
-                                      if (isDemoActive) ...[
-                                        const _Divider(),
-                                        _SettingsTile(
-                                          icon:
-                                              Icons.cleaning_services_outlined,
-                                          title: 'Clear demo data',
-                                          subtitle: 'Remove sample drives',
-                                          onTap: () {
-                                            ref
-                                                    .read(
-                                                      demoTripEnabledProvider
-                                                          .notifier,
-                                                    )
-                                                    .state =
-                                                false;
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Demo data cleared',
-                                                ),
-                                                duration: Duration(seconds: 2),
-                                                behavior:
-                                                    SnackBarBehavior.floating,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ],
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 24),
-
                               if (developerLocationToolsAvailable()) ...[
                                 _SectionHeader(title: 'DEVELOPER'),
                                 const SizedBox(height: 8),
                                 _SettingsCard(
                                   children: [
                                     Consumer(
-                                          builder: (context, ref, _) {
-                                            final mock = ref.watch(
-                                              developerMockLocationProvider,
-                                            );
-                                            return _SettingsTile(
-                                              icon: Icons.my_location_rounded,
-                                              title: 'Developer Location',
-                                              subtitle: mock.enabled
-                                                  ? 'Mock active: ${mock.latitude.toStringAsFixed(4)}, ${mock.longitude.toStringAsFixed(4)}'
-                                                  : 'Real device location',
-                                              trailing: Icon(
-                                                mock.enabled
-                                                    ? Icons
-                                                          .warning_amber_rounded
-                                                    : Icons
-                                                          .arrow_forward_ios_rounded,
-                                                size: 16,
-                                                color: mock.enabled
-                                                    ? Colors.orangeAccent
-                                                    : const Color(0xFF333333),
-                                              ),
-                                              onTap: () =>
-                                                  showDeveloperLocationSheet(
-                                                    context,
-                                                  ),
-                                            );
-                                          },
-                                        ),
-                                        if (developerDriveSimulatorAvailable()) ...[
-                                          const _Divider(),
-                                          Consumer(
-                                            builder: (context, ref, _) {
-                                              final simulation = ref.watch(
-                                                developerDriveSimulatorProvider,
-                                              );
-                                              return _SettingsTile(
-                                                icon: Icons.play_circle_outline,
-                                                title: simulation.isRunning
-                                                    ? 'Simulated drive running'
-                                                    : 'Test a simulated drive',
-                                                subtitle: simulation.isRunning
-                                                    ? 'Following the test route · ${(simulation.progress * 100).round()}%'
-                                                    : 'Starts, moves, draws a route, then saves automatically',
-                                                trailing: simulation.isRunning
-                                                    ? const SizedBox(
-                                                        width: 18,
-                                                        height: 18,
-                                                        child:
-                                                            CircularProgressIndicator(
-                                                              strokeWidth: 2,
-                                                              color: Colors
-                                                                  .white70,
-                                                            ),
-                                                      )
-                                                    : const Icon(
-                                                        Icons
-                                                            .arrow_forward_ios_rounded,
-                                                        size: 16,
-                                                        color: Color(
-                                                          0xFF333333,
-                                                        ),
-                                                      ),
-                                                onTap: simulation.isRunning
-                                                    ? () => context.go(
-                                                        AppRoutes.dashboard,
-                                                      )
-                                                    : () async {
-                                                        try {
-                                                          await ref
-                                                              .read(
-                                                                developerDriveSimulatorProvider
-                                                                    .notifier,
-                                                              )
-                                                              .start();
-                                                          if (context.mounted) {
-                                                            context.go(
-                                                              AppRoutes
-                                                                  .dashboard,
-                                                            );
-                                                          }
-                                                        } catch (error) {
-                                                          if (!context
-                                                              .mounted) {
-                                                            return;
-                                                          }
-                                                          showAppToast(
-                                                            context,
-                                                            message: error
-                                                                .toString()
-                                                                .replaceFirst(
-                                                                  'Bad state: ',
-                                                                  '',
-                                                                ),
-                                                            icon: Icons
-                                                                .info_outline,
-                                                          );
-                                                        }
-                                                      },
-                                              );
-                                            },
+                                      builder: (context, ref, _) {
+                                        final mock = ref.watch(
+                                          developerMockLocationProvider,
+                                        );
+                                        return _SettingsTile(
+                                          icon: Icons.my_location_rounded,
+                                          title: 'Developer Location',
+                                          subtitle: mock.enabled
+                                              ? 'Mock active: ${mock.latitude.toStringAsFixed(4)}, ${mock.longitude.toStringAsFixed(4)}'
+                                              : 'Real device location',
+                                          trailing: Icon(
+                                            mock.enabled
+                                                ? Icons.warning_amber_rounded
+                                                : Icons
+                                                      .arrow_forward_ios_rounded,
+                                            size: 16,
+                                            color: mock.enabled
+                                                ? Colors.orangeAccent
+                                                : const Color(0xFF333333),
                                           ),
-                                        ],
-                                      ],
+                                          onTap: () =>
+                                              showDeveloperLocationSheet(
+                                                context,
+                                              ),
+                                        );
+                                      },
                                     ),
+                                    if (developerDriveSimulatorAvailable()) ...[
+                                      const _Divider(),
+                                      Consumer(
+                                        builder: (context, ref, _) {
+                                          final simulation = ref.watch(
+                                            developerDriveSimulatorProvider,
+                                          );
+                                          return _SettingsTile(
+                                            icon: Icons.play_circle_outline,
+                                            title: simulation.isRunning
+                                                ? 'Simulated drive running'
+                                                : 'Test a simulated drive',
+                                            subtitle: simulation.isRunning
+                                                ? 'Following the test route · ${(simulation.progress * 100).round()}%'
+                                                : 'Starts, moves, draws a route, then saves automatically',
+                                            trailing: simulation.isRunning
+                                                ? const SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: Colors.white70,
+                                                        ),
+                                                  )
+                                                : const Icon(
+                                                    Icons
+                                                        .arrow_forward_ios_rounded,
+                                                    size: 16,
+                                                    color: Color(0xFF333333),
+                                                  ),
+                                            onTap: simulation.isRunning
+                                                ? () => context.go(
+                                                    AppRoutes.dashboard,
+                                                  )
+                                                : () async {
+                                                    try {
+                                                      await ref
+                                                          .read(
+                                                            developerDriveSimulatorProvider
+                                                                .notifier,
+                                                          )
+                                                          .start();
+                                                      if (context.mounted) {
+                                                        context.go(
+                                                          AppRoutes.dashboard,
+                                                        );
+                                                      }
+                                                    } catch (error) {
+                                                      if (!context.mounted) {
+                                                        return;
+                                                      }
+                                                      showAppToast(
+                                                        context,
+                                                        message: error
+                                                            .toString()
+                                                            .replaceFirst(
+                                                              'Bad state: ',
+                                                              '',
+                                                            ),
+                                                        icon:
+                                                            Icons.info_outline,
+                                                      );
+                                                    }
+                                                  },
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
                                 const SizedBox(height: 24),
                               ],
 
@@ -758,9 +674,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   _SettingsTile(
                                     icon: Icons.straighten_rounded,
                                     title: 'Units',
+                                    subtitle: _units == 'Imperial'
+                                        ? 'Miles & mph'
+                                        : 'Kilometers & km/h',
                                     trailing: _DropdownChip(
                                       value: _units,
                                       items: const ['Metric', 'Imperial'],
+                                      labelFor: (v) => v == 'Imperial'
+                                          ? 'Miles'
+                                          : 'Kilometers',
                                       onChanged: (v) {
                                         setState(() => _units = v);
                                         _saveString(_PrefKeys.units, v);
@@ -908,6 +830,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         'Restore cloud history or recover old device trips',
                                     onTap: _recoverTrips,
                                   ),
+                                  const _Divider(),
+                                  _SettingsTile(
+                                    icon: Icons.card_giftcard_rounded,
+                                    title: 'Referral code',
+                                    subtitle:
+                                        'Have a creator\'s code? Apply it before your first purchase',
+                                    trailing: const Icon(
+                                      Icons.arrow_forward_ios_rounded,
+                                      size: 14,
+                                      color: Color(0xFF333333),
+                                    ),
+                                    onTap: () =>
+                                        ReferralCodeSheet.show(context),
+                                  ),
+                                  const _Divider(),
                                   // ── Link / Linked indicator ──
                                   _SettingsTile(
                                     icon: _isLinked
@@ -1308,20 +1245,26 @@ class _DropdownChip extends StatelessWidget {
   final List<String> items;
   final ValueChanged<String> onChanged;
 
+  /// Optional display text per item (defaults to the raw value). Lets the
+  /// visible label read clearly — e.g. "Kilometers" — while the underlying
+  /// value stays whatever the caller's storage/logic expects.
+  final String Function(String value)? labelFor;
+
   const _DropdownChip({
     required this.value,
     required this.items,
     required this.onChanged,
+    this.labelFor,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
-        border: Border.all(color: const Color(0xFF222222)),
-        borderRadius: BorderRadius.circular(4),
+        color: Colors.white.withValues(alpha: 0.1),
+        border: Border.all(color: Colors.white24),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
@@ -1329,17 +1272,22 @@ class _DropdownChip extends StatelessWidget {
           isDense: true,
           dropdownColor: const Color(0xFF111111),
           style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
             color: Colors.white,
           ),
           icon: Icon(
             Icons.expand_more_rounded,
-            size: 16,
-            color: Colors.white.withValues(alpha: 0.3),
+            size: 18,
+            color: Colors.white.withValues(alpha: 0.6),
           ),
           items: items
-              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+              .map(
+                (e) => DropdownMenuItem(
+                  value: e,
+                  child: Text(labelFor?.call(e) ?? e),
+                ),
+              )
               .toList(),
           onChanged: (v) {
             if (v != null) onChanged(v);

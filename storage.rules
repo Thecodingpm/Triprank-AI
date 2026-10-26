@@ -6,6 +6,16 @@ service firebase.storage {
       allow read, write, delete: if request.auth != null && request.auth.uid == userId;
     }
 
+    // Owner-only profile photo. Friends see it through the download URL,
+    // which carries its own access token and doesn't go through these rules.
+    match /users/{userId}/profile/avatar {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
     // Deny all other access by default
     match /{allPaths=**} {
       allow read, write: if false;

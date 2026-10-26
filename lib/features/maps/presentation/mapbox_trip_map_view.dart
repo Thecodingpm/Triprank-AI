@@ -17,7 +17,8 @@ double _mercatorX(double lngDeg) => (lngDeg + 180.0) / 360.0;
 
 double _mercatorY(double latDeg) {
   final latRad = latDeg * math.pi / 180.0;
-  return 0.5 - math.log(math.tan(math.pi / 4.0 + latRad / 2.0)) / (2.0 * math.pi);
+  return 0.5 -
+      math.log(math.tan(math.pi / 4.0 + latRad / 2.0)) / (2.0 * math.pi);
 }
 
 /// Projects [coordinate] to a screen offset using only the camera state the
@@ -85,6 +86,14 @@ bool customMarkerCoordinatesChanged(
 class MapboxTripMapView extends StatefulWidget {
   final MapboxTripMapAdapter adapter;
   final List<MapCoordinate> route;
+
+  /// Per-point speed (km/h), one entry per [route] point. Used only when
+  /// [theme] sets `speedColorBands`; ignored otherwise.
+  final List<double>? routeSpeedsKmh;
+
+  /// Per-point route colors (one per [route] point); see
+  /// [ITripMapController.setRoute].
+  final List<Color>? routePointColors;
   final MapVehicleState? vehicleState;
   final MapCameraMode cameraMode;
   final TripMapTheme theme;
@@ -100,6 +109,8 @@ class MapboxTripMapView extends StatefulWidget {
     super.key,
     required this.adapter,
     this.route = const [],
+    this.routeSpeedsKmh,
+    this.routePointColors,
     this.vehicleState,
     this.cameraMode = MapCameraMode.free,
     this.theme = TripMapTheme.automotiveDark,
@@ -111,11 +122,16 @@ class MapboxTripMapView extends StatefulWidget {
     this.styleUri,
     this.viewportPadding = EdgeInsets.zero,
     this.customMarkers = const [],
+    this.nativeMarkers = const [],
     this.vehicleBuilder,
     this.useNativeLocationPuck = false,
   });
 
   final List<MapCustomMarker> customMarkers;
+
+  /// Markers placed on the map engine's own native annotation layer rather
+  /// than as Flutter overlays. See [NativeMapMarker].
+  final List<NativeMapMarker> nativeMarkers;
   final Widget Function(BuildContext context, MapVehicleState vehicle)?
   vehicleBuilder;
 
@@ -144,7 +160,20 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       ValueNotifier<Offset?>(null);
   final ValueNotifier<Map<String, Offset>> _customMarkerPixelsNotifier =
       ValueNotifier<Map<String, Offset>>(const {});
+  // Two different reasons move a marker's pixel position, and they need
+  // opposite treatment: a camera pan/zoom/rotate must reproject the marker
+  // instantly, every frame, or it visibly swims relative to the map as you
+  // drag (this is the standard split used by live-tracking map SDKs —
+  // camera-driven repositioning is instant, data-driven repositioning
+  // interpolates). A new GPS/presence fix arriving while the camera is
+  // still should instead animate smoothly, since snapping straight to a
+  // noisy raw fix makes a stationary marker jitter on every update.
+  bool _nextMarkerUpdateIsDataDriven = false;
   bool _isUpdatingMarkers = false;
+  // Bumped on every camera-change tick (pan/zoom/rotate); lets an in-flight
+  // async position correction detect it's now stale. See
+  // _updateFreeMarkerPosition.
+  int _cameraGeneration = 0;
   mb.CameraState? _liveCameraState;
   Size? _lastViewportSize;
   double _lastVerticalAnchorOffset = 0.0;
@@ -160,7 +189,11 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
         : widget.theme;
     widget.adapter.setTheme(effectiveTheme);
     if (widget.route.isNotEmpty) {
-      widget.adapter.setRoute(widget.route);
+      widget.adapter.setRoute(
+        widget.route,
+        speedsKmh: widget.routeSpeedsKmh,
+        pointColors: widget.routePointColors,
+      );
     }
     _currentHeading = widget.vehicleState?.bearing ?? 0.0;
     _currentPos = widget.vehicleState?.position;
@@ -169,6 +202,280 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
   bool _pendingMarkerUpdate = false;
   Timer? _throttleTimer;
 
+  // Native annotations (see NativeMapMarker): the map engine itself owns
+  // their on-screen position every frame, so there's no reprojection, no
+  // sync/async race, and no follow->explore transition seam to get wrong —
+  // the same reason the real GPS puck has never glitched in any of this.
+  mb.PointAnnotationManager? _nativeAnnotationManager;
+  Future<mb.PointAnnotationManager>? _nativeAnnotationManagerFuture;
+  final Map<String, mb.PointAnnotation> _nativeAnnotationsById = {};
+  final Map<String, NativeMapMarker> _lastAppliedNativeMarkers = {};
+  bool _syncingNativeMarkers = false;
+  bool _nativeMarkersSyncPending = false;
+  mb.Cancelable? _nativeTapSubscription;
+
+  // Where each native marker is currently drawn, which lags its target while
+  // a glide is running. A new fix glides from here so a retarget mid-glide
+  // never snaps backwards.
+  final Map<String, MapCoordinate> _nativeDisplayedCoordinates = {};
+  final Map<String, Timer> _nativeGlideTimers = {};
+  static const int _glideSteps = 16;
+  static const Duration _glideFrame = Duration(milliseconds: 60);
+  // Beyond this, a position change is a teleport (rejoin, mock toggle), not
+  // movement worth animating across the map.
+  static const double _maxGlideMeters = 2000;
+
+  Future<mb.PointAnnotationManager> _createNativeAnnotationManager(
+    mb.MapboxMap map,
+  ) async {
+    final manager = await map.annotations.createPointAnnotationManager();
+    // Route trail layers are inserted below this one so markers (including
+    // the user's own vehicle) are never painted over by the trail.
+    widget.adapter.annotationLayerHint = manager.id;
+    // Default symbol collision hides one of two pins that overlap — exactly
+    // the case of two friends parked or driving side by side.
+    try {
+      await manager.setIconAllowOverlap(true);
+      await manager.setIconIgnorePlacement(true);
+    } catch (_) {}
+    _nativeTapSubscription = manager.tapEvents(onTap: _onNativeMarkerTapped);
+    return manager;
+  }
+
+  void _onNativeMarkerTapped(mb.PointAnnotation tapped) {
+    final markerId = _nativeAnnotationsById.entries
+        .where((e) => e.value.id == tapped.id)
+        .map((e) => e.key)
+        .firstOrNull;
+    if (markerId == null) return;
+    for (final marker in widget.nativeMarkers) {
+      if (marker.id == markerId) {
+        marker.onTap?.call();
+        return;
+      }
+    }
+  }
+
+  static double _approxMeters(MapCoordinate a, MapCoordinate b) {
+    const metersPerDegree = 111320.0;
+    final dLat = (a.latitude - b.latitude) * metersPerDegree;
+    final dLng =
+        (a.longitude - b.longitude) *
+        metersPerDegree *
+        math.cos(a.latitude * math.pi / 180.0);
+    return math.sqrt(dLat * dLat + dLng * dLng);
+  }
+
+  void _cancelGlide(String id) => _nativeGlideTimers.remove(id)?.cancel();
+
+  void _glideNativeMarker(String id, MapCoordinate from, MapCoordinate to) {
+    _cancelGlide(id);
+    var step = 0;
+    var inFlight = false;
+    late final Timer timer;
+    timer = Timer.periodic(_glideFrame, (_) async {
+      // Skip a frame rather than queue platform calls if the last one is
+      // still in flight.
+      if (inFlight) return;
+      final annotation = _nativeAnnotationsById[id];
+      final manager = _nativeAnnotationManager;
+      if (!mounted || annotation == null || manager == null) {
+        timer.cancel();
+        return;
+      }
+      step++;
+      final t = Curves.easeOutCubic.transform(
+        math.min(1.0, step / _glideSteps),
+      );
+      final current = MapCoordinate(
+        from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t,
+      );
+      annotation.geometry = mb.Point(
+        coordinates: mb.Position(current.longitude, current.latitude),
+      );
+      _nativeDisplayedCoordinates[id] = current;
+      if (step >= _glideSteps) {
+        timer.cancel();
+        if (identical(_nativeGlideTimers[id], timer)) {
+          _nativeGlideTimers.remove(id);
+        }
+      }
+      inFlight = true;
+      try {
+        await manager.update(annotation);
+      } catch (_) {
+      } finally {
+        inFlight = false;
+      }
+    });
+    _nativeGlideTimers[id] = timer;
+  }
+
+  // Live rotation (e.g. device compass) for a native marker is pushed
+  // directly here rather than through a full widget rebuild — same
+  // throttling the native GPS puck's own bearing push uses (1°, ~80ms),
+  // since iconRotate is cheap but a live sensor can still fire far faster
+  // than that's worth applying.
+  final Map<String, ValueListenable<double>> _nativeRotationSources = {};
+  final Map<String, VoidCallback> _nativeRotationListeners = {};
+  final Map<String, double> _lastPushedRotationDeg = {};
+  final Map<String, DateTime> _lastRotationPushAt = {};
+  final Map<String, bool> _rotationPushInFlight = {};
+  final Map<String, double> _pendingRotationDeg = {};
+
+  void _ensureRotationSubscription(NativeMapMarker marker) {
+    final listenable = marker.rotationListenable;
+    final current = _nativeRotationSources[marker.id];
+    if (listenable == null) {
+      _unsubscribeRotation(marker.id);
+      return;
+    }
+    if (identical(current, listenable)) return;
+    _unsubscribeRotation(marker.id);
+    void listener() => _pushRotation(marker.id, listenable.value);
+    listenable.addListener(listener);
+    _nativeRotationSources[marker.id] = listenable;
+    _nativeRotationListeners[marker.id] = listener;
+  }
+
+  void _unsubscribeRotation(String id) {
+    final listener = _nativeRotationListeners.remove(id);
+    final source = _nativeRotationSources.remove(id);
+    if (listener != null && source != null) source.removeListener(listener);
+    _lastPushedRotationDeg.remove(id);
+    _lastRotationPushAt.remove(id);
+    _rotationPushInFlight.remove(id);
+    _pendingRotationDeg.remove(id);
+  }
+
+  Future<void> _pushRotation(String id, double headingDeg) async {
+    final now = DateTime.now();
+    final last = _lastPushedRotationDeg[id];
+    final delta = last == null
+        ? 999.0
+        : VehicleMarkerHelper.angularDistance(last, headingDeg).abs();
+    final lastPush = _lastRotationPushAt[id];
+    if (delta < 1.0 &&
+        lastPush != null &&
+        now.difference(lastPush).inMilliseconds < 80) {
+      return;
+    }
+    if (_rotationPushInFlight[id] == true) {
+      _pendingRotationDeg[id] = headingDeg;
+      return;
+    }
+    final annotation = _nativeAnnotationsById[id];
+    final manager = _nativeAnnotationManager;
+    if (annotation == null || manager == null) return;
+
+    _lastPushedRotationDeg[id] = headingDeg;
+    _lastRotationPushAt[id] = now;
+    _rotationPushInFlight[id] = true;
+    try {
+      annotation.iconRotate = headingDeg;
+      await manager.update(annotation);
+    } catch (_) {
+    } finally {
+      _rotationPushInFlight[id] = false;
+    }
+    final pending = _pendingRotationDeg.remove(id);
+    if (pending != null) {
+      unawaited(_pushRotation(id, pending));
+    }
+  }
+
+  Future<void> _syncNativeMarkers() async {
+    if (_syncingNativeMarkers) {
+      _nativeMarkersSyncPending = true;
+      return;
+    }
+    final mbMap = widget.adapter.mapboxMapInstance;
+    if (mbMap == null) return;
+    if (widget.nativeMarkers.isEmpty && _nativeAnnotationManager == null) {
+      return;
+    }
+    _syncingNativeMarkers = true;
+    try {
+      _nativeAnnotationManagerFuture ??= _createNativeAnnotationManager(mbMap);
+      final manager = await _nativeAnnotationManagerFuture!;
+      if (!mounted) return;
+      _nativeAnnotationManager = manager;
+
+      final desired = {for (final m in widget.nativeMarkers) m.id: m};
+
+      for (final id
+          in _nativeAnnotationsById.keys
+              .where((id) => !desired.containsKey(id))
+              .toList()) {
+        final annotation = _nativeAnnotationsById.remove(id);
+        _lastAppliedNativeMarkers.remove(id);
+        _unsubscribeRotation(id);
+        _cancelGlide(id);
+        _nativeDisplayedCoordinates.remove(id);
+        if (annotation != null) {
+          try {
+            await manager.delete(annotation);
+          } catch (_) {}
+        }
+      }
+
+      for (final marker in desired.values) {
+        _ensureRotationSubscription(marker);
+        final last = _lastAppliedNativeMarkers[marker.id];
+        if (last == marker) continue;
+        final point = mb.Point(
+          coordinates: mb.Position(
+            marker.coordinate.longitude,
+            marker.coordinate.latitude,
+          ),
+        );
+        final existing = _nativeAnnotationsById[marker.id];
+        try {
+          if (existing == null) {
+            final created = await manager.create(
+              mb.PointAnnotationOptions(
+                geometry: point,
+                image: marker.image,
+                iconSize: marker.iconSize,
+                iconRotate: marker.rotationDeg,
+              ),
+            );
+            if (!mounted) return;
+            _nativeAnnotationsById[marker.id] = created;
+            _nativeDisplayedCoordinates[marker.id] = marker.coordinate;
+          } else {
+            existing.image = marker.image;
+            existing.iconSize = marker.iconSize;
+            existing.iconRotate = marker.rotationDeg;
+            final from = _nativeDisplayedCoordinates[marker.id];
+            final glide =
+                marker.glide &&
+                from != null &&
+                from != marker.coordinate &&
+                _approxMeters(from, marker.coordinate) <= _maxGlideMeters;
+            if (glide) {
+              await manager.update(existing);
+              _glideNativeMarker(marker.id, from, marker.coordinate);
+            } else {
+              _cancelGlide(marker.id);
+              existing.geometry = point;
+              _nativeDisplayedCoordinates[marker.id] = marker.coordinate;
+              await manager.update(existing);
+            }
+          }
+          _lastAppliedNativeMarkers[marker.id] = marker;
+        } catch (_) {}
+      }
+    } finally {
+      _syncingNativeMarkers = false;
+      if (_nativeMarkersSyncPending && mounted) {
+        _nativeMarkersSyncPending = false;
+        unawaited(_syncNativeMarkers());
+      }
+    }
+  }
+
   @override
   void dispose() {
     _throttleTimer?.cancel();
@@ -176,6 +483,21 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
     _pendingMarkerUpdate = false;
     _freeMarkerPixelNotifier.dispose();
     _customMarkerPixelsNotifier.dispose();
+    for (final id in _nativeRotationSources.keys.toList()) {
+      _unsubscribeRotation(id);
+    }
+    for (final timer in _nativeGlideTimers.values) {
+      timer.cancel();
+    }
+    _nativeGlideTimers.clear();
+    _nativeTapSubscription?.cancel();
+    final mbMap = widget.adapter.mapboxMapInstance;
+    final manager = _nativeAnnotationManager;
+    if (mbMap != null && manager != null) {
+      try {
+        mbMap.annotations.removeAnnotationManager(manager);
+      } catch (_) {}
+    }
     widget.adapter.detachMapboxMap();
     super.dispose();
   }
@@ -199,6 +521,22 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
     });
   }
 
+  // While following, the vehicle marker is drawn locked to the screen
+  // center (the camera itself recenters on it, no reprojection involved).
+  // The instant a gesture cancels following, rendering switches to the
+  // reprojected _freeMarkerPixelNotifier — if that notifier's last value
+  // doesn't already match where the marker was visually sitting, the swap
+  // itself is a visible snap. Seed it to the same center point right as
+  // following stops so the switch is invisible.
+  void _seedFreeMarkerAtScreenCenter() {
+    final size = _lastViewportSize;
+    if (size == null) return;
+    _freeMarkerPixelNotifier.value = Offset(
+      size.width / 2.0,
+      size.height / 2.0 + _lastVerticalAnchorOffset,
+    );
+  }
+
   void _updateFreeMarkerPosition() {
     if (!mounted) return;
     if (_isUpdatingMarkers) {
@@ -208,6 +546,14 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
 
     final mbMap = widget.adapter.mapboxMapInstance;
     if (mbMap == null) return;
+
+    // This platform-channel round trip can resolve after several more
+    // camera-change ticks have already moved the map further (common
+    // mid-drag). Applying it then would snap the marker back to a stale
+    // position for a frame, reading as a jittery "moves left, right, top"
+    // glitch while panning. Capture the camera's current generation and
+    // drop the result if a newer camera update has already landed.
+    final requestedGeneration = _cameraGeneration;
 
     final hasCustomMarkers = widget.customMarkers.isNotEmpty;
     final hasCustomVehicle =
@@ -265,7 +611,8 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
     }
 
     Future.wait(futures).whenComplete(() {
-      if (mounted) {
+      final isStale = requestedGeneration != _cameraGeneration;
+      if (mounted && !isStale) {
         if (nextFreePixel != null) {
           _freeMarkerPixelNotifier.value = nextFreePixel;
         }
@@ -362,8 +709,14 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
     if (effectiveTheme != oldWidget.theme) {
       widget.adapter.setTheme(effectiveTheme);
     }
-    if (widget.route != oldWidget.route) {
-      widget.adapter.setRoute(widget.route);
+    if (widget.route != oldWidget.route ||
+        widget.routeSpeedsKmh != oldWidget.routeSpeedsKmh ||
+        widget.routePointColors != oldWidget.routePointColors) {
+      widget.adapter.setRoute(
+        widget.route,
+        speedsKmh: widget.routeSpeedsKmh,
+        pointColors: widget.routePointColors,
+      );
     }
     if (widget.vehicleState != null &&
         widget.vehicleState != oldWidget.vehicleState) {
@@ -387,8 +740,12 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       // reproject synchronously from the cached camera state when we have
       // one instead of waiting on a platform-channel round trip; otherwise
       // fall back to the async path (also retains the existing throttle).
+      _nextMarkerUpdateIsDataDriven = true;
       _syncProjectMarkers();
       _scheduleMarkerUpdate();
+    }
+    if (!listEquals(widget.nativeMarkers, oldWidget.nativeMarkers)) {
+      unawaited(_syncNativeMarkers());
     }
   }
 
@@ -427,7 +784,9 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
               behavior: HitTestBehavior.translucent,
               onPointerDown: (_) {
                 if (widget.theme.isInteractive) {
+                  final wasFollowing = widget.adapter.isFollowing;
                   widget.adapter.stopFollowing();
+                  if (wasFollowing) _seedFreeMarkerAtScreenCenter();
                   widget.onGesture?.call();
                 }
               },
@@ -468,9 +827,16 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                     } catch (_) {}
                   }
                   if (widget.route.isNotEmpty) {
-                    widget.adapter.setRoute(widget.route);
+                    widget.adapter.setRoute(
+                      widget.route,
+                      speedsKmh: widget.routeSpeedsKmh,
+                      pointColors: widget.routePointColors,
+                    );
                   }
                   _updateFreeMarkerPosition();
+                  if (widget.nativeMarkers.isNotEmpty) {
+                    unawaited(_syncNativeMarkers());
+                  }
                   if (widget.cameraMode != MapCameraMode.free &&
                       effectiveVehicle != null) {
                     widget.adapter.followVehicle(
@@ -482,17 +848,29 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                 onStyleLoadedListener: (mb.StyleLoadedEventData data) {
                   widget.adapter.notifyStyleLoaded();
                   if (widget.route.isNotEmpty) {
-                    widget.adapter.setRoute(widget.route);
+                    widget.adapter.setRoute(
+                      widget.route,
+                      speedsKmh: widget.routeSpeedsKmh,
+                      pointColors: widget.routePointColors,
+                    );
                   }
                 },
                 onScrollListener: (_) {
+                  final wasFollowing = widget.adapter.isFollowing;
                   widget.adapter.stopFollowing();
+                  if (wasFollowing) _seedFreeMarkerAtScreenCenter();
                   widget.onGesture?.call();
+                  _nextMarkerUpdateIsDataDriven = false;
+                  _cameraGeneration++;
                   _scheduleMarkerUpdate();
                 },
                 onZoomListener: (_) {
+                  final wasFollowing = widget.adapter.isFollowing;
                   widget.adapter.stopFollowing();
+                  if (wasFollowing) _seedFreeMarkerAtScreenCenter();
                   widget.onGesture?.call();
+                  _nextMarkerUpdateIsDataDriven = false;
+                  _cameraGeneration++;
                   _scheduleMarkerUpdate();
                 },
                 onCameraChangeListener: (cameraChangedEventData) {
@@ -504,6 +882,8 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                     // on every frame; the async path still runs underneath
                     // as a periodic correction (e.g. for tilted camera,
                     // where the flat projection above bails out).
+                    _nextMarkerUpdateIsDataDriven = false;
+                    _cameraGeneration++;
                     _syncProjectMarkers();
                     _scheduleMarkerUpdate();
                   }
@@ -527,19 +907,33 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
             // this small subtree, not the whole map view, on every tick.
             ValueListenableBuilder<Map<String, Offset>>(
               valueListenable: _customMarkerPixelsNotifier,
-              builder: (context, pixels, _) => Stack(
-                children: [
-                  for (final marker in widget.customMarkers)
-                    if (pixels.containsKey(marker.id))
-                      Positioned(
-                        left: pixels[marker.id]!.dx - (marker.width / 2.0),
-                        top: pixels[marker.id]!.dy - (marker.height / 2.0),
-                        width: marker.width,
-                        height: marker.height,
-                        child: marker.child,
-                      ),
-                ],
-              ),
+              builder: (context, pixels, _) {
+                // A camera pan/zoom/rotate must reposition instantly (zero
+                // duration) or the marker visibly swims behind your finger
+                // while dragging. A new GPS/presence fix arriving while the
+                // camera is still animates smoothly instead, so a few
+                // harmless metres of stationary GPS noise doesn't read as a
+                // teleport. See _nextMarkerUpdateIsDataDriven above.
+                final duration = _nextMarkerUpdateIsDataDriven
+                    ? const Duration(milliseconds: 350)
+                    : Duration.zero;
+                return Stack(
+                  children: [
+                    for (final marker in widget.customMarkers)
+                      if (pixels.containsKey(marker.id))
+                        AnimatedPositioned(
+                          key: ValueKey(marker.id),
+                          duration: duration,
+                          curve: Curves.easeOutCubic,
+                          left: pixels[marker.id]!.dx - (marker.width / 2.0),
+                          top: pixels[marker.id]!.dy - (marker.height / 2.0),
+                          width: marker.width,
+                          height: marker.height,
+                          child: marker.child,
+                        ),
+                  ],
+                );
+              },
             ),
 
             // Mapbox already renders the live location puck. Only add a Flutter

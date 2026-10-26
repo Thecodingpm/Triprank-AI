@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'map_models.dart';
 import 'trip_map_theme.dart';
 
 /// Dedicated styling and asset configuration for the Dashboard Latest Drive
@@ -27,6 +28,17 @@ abstract final class TripPreviewMapStyle {
   static const String rasterDarkNoLabelsFallback =
       'https://cartodb-basemaps-a.global.ssl.fastly.net/dark_nolabels/{z}/{x}/{y}.png';
 
+  /// Route colored by recorded speed instead of a single flat tone — cool
+  /// (slow/city) through warm (fast/highway), each band matched by a point's
+  /// speed meeting or exceeding its threshold. Thresholds target everyday
+  /// road driving, not track-day numbers.
+  static const List<SpeedColorBand> speedBands = [
+    SpeedColorBand(minKmh: 0, color: Color(0xFF2DD4BF)), // Teal — slow/city
+    SpeedColorBand(minKmh: 30, color: Color(0xFF4ADE80)), // Green — moderate
+    SpeedColorBand(minKmh: 60, color: Color(0xFFF5A623)), // Amber — brisk
+    SpeedColorBand(minKmh: 100, color: Color(0xFFEF4444)), // Red — fast
+  ];
+
   /// Dedicated theme for the Dashboard Latest Drive preview card.
   static const TripMapTheme previewTheme = TripMapTheme(
     routeColor: amberAccent,
@@ -43,5 +55,6 @@ abstract final class TripPreviewMapStyle {
     showScaleBar: false,
     showCompass: false,
     showLocationPuck: false,
+    speedColorBands: speedBands,
   );
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'live_drive_palette.dart';
+
 /// Control button for starting and ending a drive with accidental stop prevention.
 class EndDriveControl extends StatelessWidget {
   final bool isRecording;
@@ -16,195 +18,212 @@ class EndDriveControl extends StatelessWidget {
   });
 
   void _showEndConfirmation(BuildContext context) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          decoration: const BoxDecoration(
-            color: Color(0xFF111111),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-            border: Border(
-              top: BorderSide(color: Color(0xFF222222), width: 1.0),
-            ),
-          ),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Finish Drive?',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Your trip telemetry, route geometry, and driving score will be saved.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.6),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                // End & Save Drive (Primary CTA)
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      onConfirmEnd();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      elevation: 0,
-                    ),
-                    child: const Text(
-                      'END & SAVE DRIVE',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                // Resume Drive (Cancel)
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white70,
-                      side: const BorderSide(color: Color(0xFF333333)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                    child: const Text(
-                      'RESUME DRIVE',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ),
-                if (onDiscard != null) ...[
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      onDiscard!();
-                    },
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFFF4757),
-                    ),
-                    child: const Text(
-                      'Discard Trip',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (ctx) =>
+          _FinishDriveSheet(onConfirmEnd: onConfirmEnd, onDiscard: onDiscard),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     if (!isRecording) {
-      // Ready state: Minimal Start Drive Button
-      return SizedBox(
-        width: double.infinity,
-        height: 56,
-        child: ElevatedButton(
-          onPressed: onStart,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
+      return _PillButton(
+        color: Colors.white,
+        foreground: Colors.black,
+        icon: const Icon(Icons.play_arrow_rounded, size: 26),
+        label: 'Start Drive',
+        onPressed: onStart,
+      );
+    }
+    // The confirmation sheet guards against an accidental stop.
+    return _PillButton(
+      color: LiveDrivePalette.danger,
+      foreground: Colors.white,
+      icon: Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(3.5),
+        ),
+      ),
+      label: 'End Trip',
+      onPressed: () => _showEndConfirmation(context),
+    );
+  }
+}
+
+class _PillButton extends StatelessWidget {
+  final Color color;
+  final Color foreground;
+  final Widget icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  const _PillButton({
+    required this.color,
+    required this.foreground,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: foreground,
+          shape: const StadiumBorder(),
+          elevation: 0,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconTheme.merge(
+              data: IconThemeData(color: foreground),
+              child: icon,
             ),
-            elevation: 4,
-          ),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.play_arrow_rounded, size: 24, color: Colors.black),
-              SizedBox(width: 8),
-              Text(
-                'START DRIVE',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.5,
-                  color: Colors.black,
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: foreground,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Finish Drive?" confirmation: save, resume, or (optionally) discard.
+class _FinishDriveSheet extends StatelessWidget {
+  final VoidCallback onConfirmEnd;
+  final VoidCallback? onDiscard;
+
+  const _FinishDriveSheet({required this.onConfirmEnd, this.onDiscard});
+
+  @override
+  Widget build(BuildContext context) {
+    void closeThen(VoidCallback action) {
+      Navigator.of(context).pop();
+      action();
+    }
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: LiveDrivePalette.sheet,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border(top: BorderSide(color: LiveDrivePalette.glassBorder)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: LiveDrivePalette.handle,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: LiveDrivePalette.card,
+                border: Border.all(color: LiveDrivePalette.cardBorder),
+              ),
+              child: const Icon(
+                Icons.flag_rounded,
+                color: Colors.white,
+                size: 26,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Finish Drive?',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Your trip telemetry, route geometry, and driving score will be saved.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.4,
+                color: LiveDrivePalette.label,
+              ),
+            ),
+            const SizedBox(height: 26),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: FilledButton(
+                onPressed: () => closeThen(onConfirmEnd),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text(
+                  'End & Save Drive',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: LiveDrivePalette.card,
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: LiveDrivePalette.cardBorder),
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text(
+                  'Resume Drive',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            if (onDiscard != null) ...[
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => closeThen(onDiscard!),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFFF4D5A),
+                ),
+                child: const Text(
+                  'Discard Trip',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
-          ),
-        ),
-      );
-    }
-
-    // Active state: Shorter, less dominant Stop Control with confirmation protection
-    return SizedBox(
-      width: double.infinity,
-      height: 42,
-      child: OutlinedButton(
-        onPressed: () => _showEndConfirmation(context),
-        style: OutlinedButton.styleFrom(
-          padding: EdgeInsets.zero,
-          backgroundColor: const Color(0xEE111111),
-          foregroundColor: const Color(0xFFFF4757),
-          side: const BorderSide(color: Color(0x80FF4757), width: 1.0),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        ),
-        child: const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.stop_rounded, size: 17, color: Color(0xFFFF4757)),
-            SizedBox(width: 6),
-            Text(
-              'END TRIP',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.2,
-                color: Color(0xFFFF4757),
-              ),
-            ),
           ],
         ),
       ),

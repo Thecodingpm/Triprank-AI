@@ -127,3 +127,186 @@ const sampleRoute = <LatLng>[
   LatLng(37.789881, -122.410439),
   LatLng(37.789187, -122.4103),
 ];
+
+/// A real road-following sample used only to demonstrate TripRank's recap UI.
+class SampleDriveData {
+  const SampleDriveData({
+    required this.countryCode,
+    required this.placeLabel,
+    required this.route,
+    required this.durationSeconds,
+  });
+
+  final String countryCode;
+  final String placeLabel;
+  final List<LatLng> route;
+  final int durationSeconds;
+
+  double get distanceKm {
+    var metres = 0.0;
+    for (var i = 0; i < route.length - 1; i++) {
+      metres += const Distance().as(LengthUnit.Meter, route[i], route[i + 1]);
+    }
+    return metres / 1000;
+  }
+
+  int get durationMinutes => (durationSeconds / 60).round();
+
+  double get averageSpeedKmh => distanceKm / (durationSeconds / 3600);
+}
+
+const pakistanSampleRoute = <LatLng>[
+  LatLng(33.684419, 73.047884),
+  LatLng(33.684045, 73.047212),
+  LatLng(33.683767, 73.046688),
+  LatLng(33.683066, 73.045376),
+  LatLng(33.68284, 73.044947),
+  LatLng(33.682128, 73.043571),
+  LatLng(33.681799, 73.042855),
+  LatLng(33.681646, 73.042986),
+  LatLng(33.68151, 73.043095),
+  LatLng(33.680306, 73.044011),
+  LatLng(33.680875, 73.045069),
+  LatLng(33.682206, 73.047557),
+  LatLng(33.682262, 73.047678),
+  LatLng(33.682274, 73.047721),
+  LatLng(33.6823, 73.04781),
+  LatLng(33.682319, 73.047934),
+  LatLng(33.682317, 73.048046),
+  LatLng(33.682293, 73.048163),
+  LatLng(33.682247, 73.048273),
+  LatLng(33.682144, 73.048432),
+  LatLng(33.682131, 73.048449),
+  LatLng(33.682045, 73.048565),
+  LatLng(33.681955, 73.048668),
+  LatLng(33.681912, 73.048709),
+  LatLng(33.681865, 73.048739),
+  LatLng(33.681766, 73.048878),
+  LatLng(33.68161, 73.048999),
+  LatLng(33.680739, 73.049619),
+  LatLng(33.68003, 73.050145),
+  LatLng(33.678641, 73.0512),
+  LatLng(33.678574, 73.051257),
+  LatLng(33.676688, 73.052692),
+  LatLng(33.676627, 73.052833),
+  LatLng(33.676551, 73.053157),
+  LatLng(33.676548, 73.053305),
+  LatLng(33.676869, 73.053883),
+  LatLng(33.677043, 73.054174),
+  LatLng(33.677166, 73.054388),
+  LatLng(33.677923, 73.055856),
+  LatLng(33.678652, 73.057264),
+  LatLng(33.679778, 73.059439),
+  LatLng(33.681164, 73.062113),
+  LatLng(33.682611, 73.064853),
+  LatLng(33.682631, 73.06502),
+  LatLng(33.68266, 73.065238),
+  LatLng(33.682697, 73.065572),
+  LatLng(33.68275, 73.066012),
+  LatLng(33.682805, 73.066502),
+  LatLng(33.682852, 73.06696),
+  LatLng(33.682899, 73.067247),
+  LatLng(33.68292, 73.067323),
+  LatLng(33.68301, 73.067486),
+  LatLng(33.683177, 73.067718),
+  LatLng(33.683339, 73.067912),
+  LatLng(33.683589, 73.068209),
+  LatLng(33.683903, 73.068562),
+  LatLng(33.684038, 73.068729),
+  LatLng(33.684285, 73.069068),
+  LatLng(33.684401, 73.069277),
+  LatLng(33.684571, 73.0696),
+  LatLng(33.684685, 73.069854),
+  LatLng(33.684697, 73.069906),
+  LatLng(33.684705, 73.069977),
+  LatLng(33.684691, 73.070035),
+  LatLng(33.684658, 73.07008),
+  LatLng(33.684473, 73.070237),
+  LatLng(33.683025, 73.071293),
+  LatLng(33.682624, 73.071595),
+  LatLng(33.681601, 73.072363),
+  LatLng(33.681372, 73.072537),
+  LatLng(33.681169, 73.072692),
+  LatLng(33.679709, 73.073809),
+  LatLng(33.679533, 73.073944),
+  LatLng(33.679477, 73.074125),
+  LatLng(33.67945, 73.074253),
+  LatLng(33.679436, 73.074414),
+  LatLng(33.679456, 73.074582),
+  LatLng(33.679513, 73.07476),
+  LatLng(33.679621, 73.074892),
+  LatLng(33.679725, 73.075001),
+  LatLng(33.679821, 73.075045),
+  LatLng(33.679954, 73.075053),
+  LatLng(33.680273, 73.074937),
+  LatLng(33.680714, 73.074665),
+  LatLng(33.680972, 73.07455),
+  LatLng(33.681218, 73.074452),
+  LatLng(33.685183, 73.071495),
+  LatLng(33.688546, 73.069006),
+  LatLng(33.690275, 73.067685),
+  LatLng(33.692976, 73.065658),
+  LatLng(33.69364, 73.065166),
+  LatLng(33.693776, 73.065057),
+];
+
+const unitedKingdomSampleRoute = <LatLng>[
+  LatLng(51.500184, -0.141961),
+  LatLng(51.500193, -0.140865),
+  LatLng(51.501856, -0.140002),
+  LatLng(51.502634, -0.138653),
+  LatLng(51.505684, -0.131252),
+  LatLng(51.506395, -0.129486),
+  LatLng(51.507013, -0.128206),
+  LatLng(51.507363, -0.128028),
+  LatLng(51.50757, -0.12771),
+  LatLng(51.508256, -0.127235),
+  LatLng(51.508571, -0.126921),
+  LatLng(51.508679, -0.125391),
+  LatLng(51.509863, -0.122987),
+  LatLng(51.51101, -0.120115),
+  LatLng(51.511332, -0.119136),
+  LatLng(51.511695, -0.118994),
+  LatLng(51.512723, -0.118458),
+  LatLng(51.513222, -0.117278),
+  LatLng(51.513304, -0.116223),
+  LatLng(51.513006, -0.114871),
+  LatLng(51.512876, -0.114043),
+  LatLng(51.513347, -0.112994),
+  LatLng(51.513672, -0.112009),
+  LatLng(51.513775, -0.111402),
+  LatLng(51.514002, -0.110198),
+  LatLng(51.514214, -0.109464),
+  LatLng(51.515214, -0.109531),
+  LatLng(51.516658, -0.108065),
+  LatLng(51.517612, -0.107801),
+  LatLng(51.517612, -0.106405),
+  LatLng(51.517106, -0.104618),
+];
+
+SampleDriveData sampleDriveForCountry(String? countryCode) {
+  switch (countryCode?.toUpperCase()) {
+    case 'PK':
+      return const SampleDriveData(
+        countryCode: 'PK',
+        placeLabel: 'ISLAMABAD · SAMPLE ROUTE',
+        route: pakistanSampleRoute,
+        durationSeconds: 475,
+      );
+    case 'GB':
+    case 'UK':
+      return const SampleDriveData(
+        countryCode: 'GB',
+        placeLabel: 'LONDON · SAMPLE ROUTE',
+        route: unitedKingdomSampleRoute,
+        durationSeconds: 618,
+      );
+    default:
+      return const SampleDriveData(
+        countryCode: 'US',
+        placeLabel: 'SAN FRANCISCO · SAMPLE ROUTE',
+        route: sampleRoute,
+        durationSeconds: 480,
+      );
+  }
+}

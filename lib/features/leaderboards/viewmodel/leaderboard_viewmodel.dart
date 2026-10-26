@@ -87,8 +87,8 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
           .map((e) => e.rank)
           .firstOrNull;
 
-      // If current user is not in Firestore yet (e.g. brand new install, 0 drives),
-      // provide provisional entry so they can see where they stand relative to the seeded drivers
+      // Keep a zero-activity user visible, but do not invent a competitive
+      // rank for them. Their first qualifying drive will give them a rank.
       if (userRank == null) {
         final name = await _profileService.getDisplayName();
         final avatar = await _profileService.getAvatarId();
@@ -99,7 +99,7 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
           userId: _leaderboardService.currentUserId ?? 'current_user',
           displayName: name.isNotEmpty ? name : 'You',
           driverScore: 85.0,
-          rank: entries.length + 1,
+          rank: 0,
           totalTrips: 0,
           totalDistanceKm: 0.0,
           challengePoints: 0,

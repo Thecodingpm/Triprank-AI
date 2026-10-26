@@ -96,23 +96,19 @@ void main() {
       );
       await tester.tap(find.text('Motorbike'));
       await tester.pump();
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('Continue with Motorbike'));
       await tester.pumpAndSettle();
-      expect(find.text('Add your vehicle'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).first, 'RS 660');
-      await tester.pump();
-      await tester.tap(find.text('Continue with Bike'));
+      expect(find.text('Tell us about your bike'), findsOneWidget);
+      await tester.tap(find.text('Select model'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('RS 660').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull,
       );
-      await tester.tap(find.text('Improve my driving').first);
-      await tester.pump();
-      await tester.tap(find.text('Daily'));
-      await tester.pump();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Ali');
       await tester.pump();
       expect(find.text('Use 4–20 characters.'), findsOneWidget);
@@ -139,8 +135,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(profile.name, 'Alex');
-      expect(profile.country, 'Pakistan');
+      expect(find.text('What brings you here?'), findsOneWidget);
+      await tester.tap(find.text('Improve my driving').first);
+      await tester.pump();
+      await tester.tap(find.text('Daily'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      // Step 4 advances immediately. Network-backed profile persistence is
+      // intentionally deferred to the dedicated build-profile screen.
+      expect(profile.name, isEmpty);
+      expect(profile.country, isEmpty);
       expect(profile.done, isFalse);
       expect(find.text('Save your account'), findsOneWidget);
       expect(find.text('Continue with Google'), findsOneWidget);
@@ -152,9 +157,9 @@ void main() {
       await tester.pumpAndSettle();
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('settings_units'), 'Imperial');
-      expect(prefs.getString('onboarding_vehicle_type'), 'Motorbike');
-      expect(prefs.getInt('onboarding_driving_focus'), 1);
-      expect(prefs.getString('onboarding_driving_frequency'), 'Daily');
+      expect(prefs.getString('onboarding_vehicle_type'), isNull);
+      expect(prefs.getInt('onboarding_driving_focus'), isNull);
+      expect(prefs.getString('onboarding_driving_frequency'), isNull);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Explore without location'));
@@ -167,20 +172,35 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 8500));
       await tester.pumpAndSettle();
+      expect(profile.name, 'Alex');
+      expect(profile.country, 'Pakistan');
+      expect(prefs.getString('onboarding_vehicle_type'), 'Motorbike');
+      expect(prefs.getInt('onboarding_driving_focus'), 1);
+      expect(prefs.getString('onboarding_driving_frequency'), 'Daily');
+      // New "What's your goal?" step, inserted right before the summary so
+      // the paywall that follows feels tailored to a choice just made.
+      expect(find.text('What’s your goal?'), findsOneWidget);
+      await tester.tap(find.text('Drive safer'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       expect(find.text('Alex, you’re ready.'), findsOneWidget);
       expect(find.text('Miles · mph'), findsOneWidget);
       expect(profile.done, isFalse);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      // Paywall is presented right after onboarding completes, as a hard
-      // paywall (no dismiss button) — closing it only happens via a
-      // completed purchase. Simulate that with the app's existing
-      // kDebugMode-gated developer premium toggle instead of driving a
-      // real RevenueCat purchase flow.
-      expect(find.byType(EnroadPaywallView), findsOneWidget);
-      expect(find.byIcon(Icons.close_rounded), findsNothing);
-      container.read(premiumServiceProvider.notifier).setDeveloperPremium(true);
-      await tester.pumpAndSettle();
+      if (kUnlockAllFeaturesForTesting) {
+        expect(find.text('Dashboard destination'), findsOneWidget);
+      } else {
+        // Paywall is presented right after onboarding completes. Simulate a
+        // purchase with the existing developer premium toggle instead of
+        // driving a real RevenueCat purchase flow.
+        expect(find.byType(EnroadPaywallView), findsOneWidget);
+        container
+            .read(premiumServiceProvider.notifier)
+            .setDeveloperPremium(true);
+        await tester.pumpAndSettle();
+      }
       expect(profile.done, isTrue);
       expect(find.text('Dashboard destination'), findsOneWidget);
       await tester.pump(const Duration(seconds: 8));

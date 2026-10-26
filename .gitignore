@@ -104,3 +104,6 @@ app.*.map.json
 *.p12
 *.mobileprovision
 GoogleService-Info.plist.bak
+
+# Cloud Functions local env
+functions/.env
