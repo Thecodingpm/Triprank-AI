@@ -153,24 +153,13 @@ class FirestoreLeaderboardService {
           break;
       }
 
-      // Sort by criteria
-      // Query the selected metric itself. Ordering speed by distance first
-      // could omit a legitimate fast driver who was outside the top-distance
-      // page, and it pulled legacy profiles with no speed into the board.
+      // Sort by criteria. Query the selected metric itself.
       query = query.orderBy(sortField, descending: true).limit(50);
 
       final snapshot = await query.get();
       rawDocs = snapshot.docs
           .map((d) => d.data() as Map<String, dynamic>)
           .toList();
-
-      if (criteria == RankingCriteria.topSpeed) {
-        rawDocs.sort((a, b) {
-          final aSpeed = resolveDriverSpeed(a);
-          final bSpeed = resolveDriverSpeed(b);
-          return bSpeed.compareTo(aSpeed);
-        });
-      }
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Leaderboard query composite index fallback: $e');
@@ -215,19 +204,11 @@ class FirestoreLeaderboardService {
       }
 
       // In-memory sort by criteria
-      if (criteria == RankingCriteria.topSpeed) {
-        rawDocs.sort((a, b) {
-          final aSpeed = resolveDriverSpeed(a);
-          final bSpeed = resolveDriverSpeed(b);
-          return bSpeed.compareTo(aSpeed);
-        });
-      } else {
-        rawDocs.sort((a, b) {
-          final aVal = (a[sortField] as num?)?.toDouble() ?? 0.0;
-          final bVal = (b[sortField] as num?)?.toDouble() ?? 0.0;
-          return bVal.compareTo(aVal);
-        });
-      }
+      rawDocs.sort((a, b) {
+        final aVal = (a[sortField] as num?)?.toDouble() ?? 0.0;
+        final bVal = (b[sortField] as num?)?.toDouble() ?? 0.0;
+        return bVal.compareTo(aVal);
+      });
 
       if (rawDocs.length > 50) {
         rawDocs = rawDocs.sublist(0, 50);
@@ -236,8 +217,7 @@ class FirestoreLeaderboardService {
 
     // A leaderboard position is earned only after a user records a positive
     // value for the selected metric. Ranking zero-value profiles produced
-    // arbitrary positions such as #51 and made the legacy speed board look
-    // as if dozens of drivers were tied at 0 km/h.
+    // arbitrary positions such as #51.
     rawDocs = rawDocs.where((data) {
       return switch (criteria) {
         RankingCriteria.driverScore =>
@@ -246,7 +226,6 @@ class FirestoreLeaderboardService {
           ((data['totalDistanceKm'] as num?)?.toDouble() ?? 0) > 0,
         RankingCriteria.challengePoints =>
           ((data['challengePoints'] as num?)?.toDouble() ?? 0) > 0,
-        RankingCriteria.topSpeed => resolveDriverSpeed(data) > 0,
       };
     }).toList();
 
@@ -300,8 +279,6 @@ class FirestoreLeaderboardService {
         return 'totalDistanceKm';
       case RankingCriteria.challengePoints:
         return 'challengePoints';
-      case RankingCriteria.topSpeed:
-        return 'maxSpeedKmh';
     }
   }
 

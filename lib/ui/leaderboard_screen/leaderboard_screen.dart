@@ -137,7 +137,6 @@ class LeaderboardScreen extends ConsumerWidget {
                     onChanged: (c) => ref
                         .read(leaderboardProvider.notifier)
                         .changeCriteria(c),
-                    isPremium: isPro,
                     unit: ref.watch(unitProvider),
                     onToggleUnit: () =>
                         ref.read(unitProvider.notifier).toggle(),
@@ -463,14 +462,12 @@ class _PeriodSelector extends StatelessWidget {
 class _CriteriaSelector extends StatelessWidget {
   final RankingCriteria selected;
   final ValueChanged<RankingCriteria> onChanged;
-  final bool isPremium;
   final UnitState unit;
   final VoidCallback? onToggleUnit;
 
   const _CriteriaSelector({
     required this.selected,
     required this.onChanged,
-    required this.isPremium,
     required this.unit,
     this.onToggleUnit,
   });
@@ -492,13 +489,6 @@ class _CriteriaSelector extends StatelessWidget {
             title: unit.isMetric ? 'KM RANK' : 'MILES RANK',
             icon: Icons.alt_route_rounded,
             showUnitToggleHint: true,
-          ),
-          _buildItem(
-            context: context,
-            criteria: RankingCriteria.topSpeed,
-            title: 'SPEED RANK',
-            icon: Icons.speed_rounded,
-            isEliteLocked: !isPremium,
           ),
         ],
       ),
@@ -666,9 +656,7 @@ class _LeaderboardBody extends StatelessWidget {
             child: Column(
               children: [
                 Icon(
-                  criteria == RankingCriteria.topSpeed
-                      ? Icons.speed_rounded
-                      : Icons.route_rounded,
+                  Icons.route_rounded,
                   size: 30,
                   color: Colors.white.withValues(alpha: 0.35),
                 ),
@@ -783,7 +771,6 @@ class _PodiumSlot extends ConsumerWidget {
       RankingCriteria.driverScore => metricValue / 100,
       RankingCriteria.totalDistance => metricValue / 1000,
       RankingCriteria.challengePoints => metricValue / 1000,
-      RankingCriteria.topSpeed => metricValue / 280,
     };
 
     return SizedBox(
@@ -849,8 +836,6 @@ class _PodiumSlot extends ConsumerWidget {
                     unit.distance(entry.totalDistanceKm).toStringAsFixed(0),
                   RankingCriteria.challengePoints =>
                     entry.challengePoints.toString(),
-                  RankingCriteria.topSpeed =>
-                    unit.speed(entry.maxSpeedKmh).toStringAsFixed(0),
                 };
                 return CustomPaint(
                   painter: _MiniArcPainter(

@@ -56,8 +56,7 @@ enum LeaderboardType {
 enum RankingCriteria {
   driverScore,
   totalDistance,
-  challengePoints,
-  topSpeed;
+  challengePoints;
 
   String get label {
     switch (this) {
@@ -67,8 +66,6 @@ enum RankingCriteria {
         return 'Distance';
       case RankingCriteria.challengePoints:
         return 'Challenge Pts';
-      case RankingCriteria.topSpeed:
-        return 'Top Speed';
     }
   }
 
@@ -80,8 +77,6 @@ enum RankingCriteria {
         return '🛣️';
       case RankingCriteria.challengePoints:
         return '🎯';
-      case RankingCriteria.topSpeed:
-        return '🏎️';
     }
   }
 
@@ -96,11 +91,6 @@ enum RankingCriteria {
         return '${entry.totalDistanceKm.toStringAsFixed(0)} km';
       case RankingCriteria.challengePoints:
         return '${entry.challengePoints} pts';
-      case RankingCriteria.topSpeed:
-        if (unit != null) {
-          return unit.formatSpeed(entry.maxSpeedKmh, decimals: 0);
-        }
-        return '${entry.maxSpeedKmh.toStringAsFixed(0)} km/h';
     }
   }
 }
@@ -179,8 +169,6 @@ class LeaderboardEntry extends Equatable {
         return totalDistanceKm;
       case RankingCriteria.challengePoints:
         return challengePoints.toDouble();
-      case RankingCriteria.topSpeed:
-        return maxSpeedKmh;
     }
   }
 
