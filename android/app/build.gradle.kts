@@ -70,4 +70,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     // Chunk 4: Google Play Services Activity Recognition
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Read-only purchase-token bridge for backend subscription verification
+    // (PlayBillingTokenPlugin.kt). RevenueCat's SDK already depends on this
+    // library internally; declaring it explicitly here only grants our own
+    // code compile-time access to BillingClient.queryPurchasesAsync — it
+    // never calls launchBillingFlow, so it cannot create a purchase.
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

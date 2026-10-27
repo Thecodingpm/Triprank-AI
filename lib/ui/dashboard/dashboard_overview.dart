@@ -9,6 +9,7 @@ import 'package:trip_pulse_ai/features/maps/domain/map_config.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
+import 'package:trip_pulse_ai/ui/widgets/billing_issue_banner.dart';
 import 'latest_drive_route_preview.dart';
 import 'zero_trip_location_preview.dart';
 
@@ -110,6 +111,7 @@ class DashboardOverview extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const BillingIssueBanner(),
           _DashboardSummaryPager(
             distance: units.formatDistance(score.totalDistanceKm, decimals: 1),
             scorePage: Column(

@@ -249,6 +249,12 @@ service cloud.firestore {
       allow delete: if owner(uid);
     }
     match /premium_grants/{uid} { allow read: if owner(uid); allow write: if false; }
+    // Server-verified Google Play subscription state (see
+    // verifyAndPersistPlaySubscription in functions/index.js). The raw
+    // purchase token lives in play_subscriptions_private, which — like
+    // play_purchase_tokens and store_access — is server-only via the
+    // catch-all below.
+    match /play_subscriptions/{uid} { allow read: if owner(uid); allow write: if false; }
     match /friend_invites/{inviteId} {
       allow get: if signedIn();
       allow list: if false;

@@ -15,5 +15,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Register the Chunk 4 native activity recognition plugin.
         flutterEngine.plugins.add(ActivityRecognitionPlugin())
+        // Read-only Play Billing purchase-token bridge for backend
+        // subscription verification.
+        flutterEngine.plugins.add(PlayBillingTokenPlugin())
     }
 }

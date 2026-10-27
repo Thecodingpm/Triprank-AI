@@ -6,15 +6,18 @@ const {onCall, onRequest, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {getStorage} = require('firebase-admin/storage');
 const {onDocumentWritten, onDocumentCreated} = require('firebase-functions/v2/firestore');
+const {onMessagePublished} = require('firebase-functions/v2/pubsub');
 const {defineString, defineSecret} = require('firebase-functions/params');
 const {createHash} = require('node:crypto');
 const {number, validTrip, summarizeRoute, storeAccess,
   creatorCode, isPaidEntitlementEvent, isRefundEvent, referralCommissionUsd,
-  crossedPaidUserBonusThreshold} = require('./domain');
+  crossedPaidUserBonusThreshold, extractPlaySubscription, parsePlayRtdn} = require('./domain');
 initializeApp();
 const db = getFirestore();
 const revenueCatPublicKey = defineString('REVENUECAT_PUBLIC_API_KEY', {default: 'goog_wuyvwymEOhOTFONyunBgBVKZacq'});
 const revenueCatWebhookToken = defineSecret('REVENUECAT_WEBHOOK_TOKEN');
+const playServiceAccountKey = defineSecret('PLAY_SERVICE_ACCOUNT_KEY');
+const PLAY_PACKAGE_NAME = 'com.trippulse.triprank';
 const oauthClientId = defineSecret('OAUTH_CLIENT_ID');
 const oauthClientSecret = defineSecret('OAUTH_CLIENT_SECRET');
 const oauthRefreshToken = defineSecret('OAUTH_REFRESH_TOKEN');
@@ -95,6 +98,142 @@ exports.redeemPromo = callable(async (uid, input, token) => {
     if (p.singleUse === true) tx.update(promo.ref, {active: false, usedBy: uid});
     return {days};
   });
+});
+
+// ── Google Play subscription verification (server is the source of truth) ─
+// RevenueCat's SDK brokers every purchase (unchanged, see revenue_cat_service
+// .dart) but never exposes the raw Google Play purchase token to the app —
+// checked directly against its public API/webhook docs and the installed
+// purchases_flutter source, neither has one. The app reads the token
+// straight from Android's Play Billing Library via a small read-only native
+// bridge (PlayPurchaseTokenBridge) and sends it here so the backend, not the
+// phone, can ask Google directly what state the subscription is actually in.
+
+let _androidPublisher = null;
+function androidPublisherApi() {
+  if (!_androidPublisher) {
+    const {google} = require('googleapis');
+    const auth = new google.auth.GoogleAuth({
+      credentials: JSON.parse(playServiceAccountKey.value()),
+      scopes: ['https://www.googleapis.com/auth/androidpublisher'],
+    });
+    _androidPublisher = google.androidpublisher({version: 'v3', auth});
+  }
+  return _androidPublisher;
+}
+// Tests inject a fake androidpublisher client here instead of calling Google.
+exports.__setAndroidPublisherClientForTesting = (client) => { _androidPublisher = client; };
+
+// Fetches the current Google Play state for a purchase token and makes it
+// this user's server-verified record (play_subscriptions/{uid}, mirrored by
+// PremiumService — see premium_service.dart). Called by both the
+// verifyPlaySubscription callable and the RTDN handler below, so a client
+// check and a Play push notification go through the exact same path. Never
+// throws on a Play API failure: logging and returning keeps a transient
+// Google outage, or a redelivered notification for an already-expired test
+// token, from ever revoking access that was fine a moment ago.
+async function verifyAndPersistPlaySubscription(uid, purchaseToken, notificationType) {
+  const tokenHash = hash(purchaseToken);
+  let response;
+  try {
+    const result = await androidPublisherApi().purchases.subscriptionsv2.get({
+      packageName: PLAY_PACKAGE_NAME, token: purchaseToken,
+    });
+    response = result.data;
+  } catch (e) {
+    console.error('[playSubscriptions] subscriptionsv2.get failed', {
+      uid, tokenHash: tokenHash.slice(0, 16), notificationType: notificationType ?? null, error: e.message,
+    });
+    return null;
+  }
+  const record = extractPlaySubscription(response);
+  console.log('[playSubscriptions] verified', {
+    uid, tokenHash: tokenHash.slice(0, 16), state: record.state, orderId: record.orderId,
+    expiryTimeMillis: record.expiryTimeMillis, notificationType: notificationType ?? null,
+  });
+  const updatedAt = FieldValue.serverTimestamp();
+  const batch = db.batch();
+  batch.set(db.doc(`play_purchase_tokens/${tokenHash}`), {uid, updatedAt});
+  if (record.linkedPurchaseToken) {
+    // Registers the superseded token too, so a stale/redelivered notification
+    // for it still resolves to this uid instead of being silently dropped.
+    batch.set(db.doc(`play_purchase_tokens/${hash(record.linkedPurchaseToken)}`), {uid, updatedAt});
+  }
+  batch.set(db.doc(`play_subscriptions_private/${uid}`), {
+    purchaseToken, linkedPurchaseToken: record.linkedPurchaseToken, orderId: record.orderId,
+    packageName: PLAY_PACKAGE_NAME, lastNotificationType: notificationType ?? null, updatedAt,
+  });
+  batch.set(db.doc(`play_subscriptions/${uid}`), {
+    state: record.state, hasAccess: record.hasAccess, billingIssue: record.billingIssue,
+    productId: record.productId, expiryTimeMillis: record.expiryTimeMillis,
+    autoRenewing: record.autoRenewing, updatedAt,
+  });
+  await batch.commit();
+  return record;
+}
+exports.verifyAndPersistPlaySubscription = verifyAndPersistPlaySubscription;
+
+// The client calls this right after a purchase/restore and again on every
+// app resume (see PremiumService._verifyPlaySubscriptionIfNeeded). Read-only
+// from the caller's point of view: the token only lets us ask Google for
+// *that* subscription's current state — the client cannot supply an access
+// flag, a uid, or an expiry directly.
+exports.verifyPlaySubscription = callable(async (uid, input) => {
+  const token = input.purchaseToken;
+  if (typeof token !== 'string' || token.length < 10 || token.length > 4096) {
+    throw new HttpsError('invalid-argument', 'A valid purchase token is required.');
+  }
+  const record = await verifyAndPersistPlaySubscription(uid, token, null);
+  if (!record) throw new HttpsError('unavailable', 'Could not verify this subscription right now.');
+  return {state: record.state, hasAccess: record.hasAccess, billingIssue: record.billingIssue};
+}, {secrets: [playServiceAccountKey]});
+
+// Core RTDN handling, exposed separately so tests can drive it directly
+// instead of simulating a raw Pub/Sub CloudEvent (same pattern as
+// handleReferralEvent/revenueCatWebhook below). Always re-fetches the real
+// state with subscriptionsv2.get — a notification only means "something
+// changed," never what it changed to. Idempotent: redelivery just re-fetches
+// and re-writes the same current state, never double-applies anything.
+async function handlePlayRtdnPayload(payload) {
+  if (payload && payload.testNotification) {
+    console.log('[playSubscriptions] test notification received', payload.testNotification);
+    return;
+  }
+  const notification = parsePlayRtdn(payload);
+  if (!notification) {
+    console.log('[playSubscriptions] ignoring non-subscription RTDN payload');
+    return;
+  }
+  const tokenHash = hash(notification.purchaseToken);
+  const mapping = await db.doc(`play_purchase_tokens/${tokenHash}`).get();
+  const uid = mapping.data()?.uid;
+  if (!uid) {
+    // Only tokens the app has already submitted via verifyPlaySubscription
+    // are known here. An RTDN for a token we've never seen can't be
+    // attributed to anyone — log it and stop; there's nothing to revoke.
+    console.warn('[playSubscriptions] unknown purchase token, no uid on file', {
+      tokenHash: tokenHash.slice(0, 16), notificationType: notification.notificationType,
+    });
+    return;
+  }
+  await verifyAndPersistPlaySubscription(uid, notification.purchaseToken, notification.notificationType);
+}
+exports.handlePlayRtdnPayload = handlePlayRtdnPayload;
+
+// Google Play Real-time Developer Notifications. The Pub/Sub topic is
+// configured once in Play Console (Monetization setup → Real-time developer
+// notifications) — see docs/google-play-subscriptions.md. RevenueCat may
+// already have its own push subscription on that same topic; a Pub/Sub topic
+// fans out to any number of subscriptions, and this trigger creates its own,
+// so neither consumer interferes with the other.
+exports.playSubscriptionNotifications = onMessagePublished({
+  topic: 'play-store-subscriptions', region: 'us-central1', maxInstances: 10,
+  secrets: [playServiceAccountKey],
+}, async (event) => {
+  let payload;
+  try { payload = event.data.message.json; }
+  catch (e) { console.error('[playSubscriptions] could not decode RTDN payload', e.message); return; }
+  await handlePlayRtdnPayload(payload);
 });
 
 // ── Creator referral codes, commissions and creator Google Sheets ──────────

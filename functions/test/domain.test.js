@@ -31,6 +31,53 @@ test('store mirror accepts only canonical Pro and respects expiry/grace', () => 
   assert.equal(storeAccess({entitlements:{pro:{...pro,grace_period_expires_date:new Date(start+1000).toISOString()}}},start).active,true);
   assert.equal(storeAccess({entitlements:{pro:{...pro,expires_date:null}}},start).lifetime,true);
 });
+test('Play subscription state maps to access/billing-issue per Google\'s subscriptionsv2 lifecycle', () => {
+  const {playSubscriptionAccess} = require('../domain');
+  const now = Date.parse('2026-10-05T10:00:00Z');
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_ACTIVE', null, now), {hasAccess: true, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_IN_GRACE_PERIOD', now - 1000, now), {hasAccess: true, billingIssue: true});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_ON_HOLD', null, now), {hasAccess: false, billingIssue: true});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_CANCELED', now + 1000, now), {hasAccess: true, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_CANCELED', now - 1000, now), {hasAccess: false, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_PAUSED', null, now), {hasAccess: false, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_PENDING', null, now), {hasAccess: false, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SUBSCRIPTION_STATE_EXPIRED', null, now), {hasAccess: false, billingIssue: false});
+  assert.deepEqual(playSubscriptionAccess('SOMETHING_UNKNOWN', null, now), {hasAccess: false, billingIssue: false});
+});
+test('extractPlaySubscription reads the first line item and never trusts a missing expiry as active', () => {
+  const {extractPlaySubscription} = require('../domain');
+  const active = extractPlaySubscription({
+    subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', latestOrderId: 'GPA.1-2-3',
+    lineItems: [{productId: 'trippulse_premium_monthly', expiryTime: '2027-01-01T00:00:00Z',
+      autoRenewingPlan: {autoRenewEnabled: true}}],
+  });
+  assert.equal(active.hasAccess, true);
+  assert.equal(active.productId, 'trippulse_premium_monthly');
+  assert.equal(active.orderId, 'GPA.1-2-3');
+  assert.equal(active.autoRenewing, true);
+  assert.equal(active.expiryTimeMillis, Date.parse('2027-01-01T00:00:00Z'));
+
+  const noLineItems = extractPlaySubscription({subscriptionState: 'SUBSCRIPTION_STATE_CANCELED', lineItems: []});
+  assert.equal(noLineItems.productId, null);
+  assert.equal(noLineItems.expiryTimeMillis, null);
+  // CANCELED with no readable expiry must never be treated as still active.
+  assert.equal(noLineItems.hasAccess, false);
+
+  const linked = extractPlaySubscription({
+    subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE', linkedPurchaseToken: 'old-token',
+    lineItems: [{productId: 'trippulse_premium_yearly', expiryTime: '2027-01-01T00:00:00Z'}],
+  });
+  assert.equal(linked.linkedPurchaseToken, 'old-token');
+});
+test('parsePlayRtdn only recognizes subscription notifications', () => {
+  const {parsePlayRtdn} = require('../domain');
+  assert.deepEqual(parsePlayRtdn({packageName: 'x', subscriptionNotification: {notificationType: 6, purchaseToken: 'tok'}}),
+    {purchaseToken: 'tok', notificationType: 6});
+  assert.equal(parsePlayRtdn({testNotification: {version: '1.0'}}), null);
+  assert.equal(parsePlayRtdn({oneTimeProductNotification: {purchaseToken: 'tok'}}), null);
+  assert.equal(parsePlayRtdn({subscriptionNotification: {notificationType: 4}}), null);
+  assert.equal(parsePlayRtdn(null), null);
+});
 test('creator codes accept 4-15 alphanumeric chars, normalized uppercase', () => {
   const {creatorCode}=require('../domain');
   assert.equal(creatorCode('james10'),'JAMES10');

@@ -84,6 +84,10 @@ abstract final class AppConstants {
   /// The entitlement identifier configured in RevenueCat dashboard
   static const String revenueCatEntitlement = 'pro';
 
+  /// Android application id — used to build the Google Play "manage
+  /// subscription" deep link shown when a billing issue is detected.
+  static const String androidPackageName = 'com.trippulse.triprank';
+
   // Storage keys
   static const String hiveBoxTrips = 'trips';
   static const String hiveBoxSettings = 'settings';

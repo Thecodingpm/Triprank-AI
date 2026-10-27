@@ -112,3 +112,73 @@ function crossedPaidUserBonusThreshold(paidUserCountAfter) {
   return paidUserCountAfter === 20;
 }
 module.exports.crossedPaidUserBonusThreshold=crossedPaidUserBonusThreshold;
+
+// ── Google Play subscription verification (purchases.subscriptionsv2) ──────
+// Maps a SubscriptionPurchaseV2.subscriptionState (from
+// purchases.subscriptionsv2.get, androidpublisher v3) to whether the user
+// should have Pro access right now. CANCELED keeps access until the
+// subscription's own expiry — the user turned off auto-renew but already
+// paid through the end of this period. IN_GRACE_PERIOD keeps access (Play is
+// still retrying a failed renewal, including right after a free trial ends)
+// but flags a billing issue so the UI can point the user at Google Play.
+// ON_HOLD removes access with the same billing-issue flag. PAUSED/PENDING/
+// EXPIRED/unrecognized remove access without implying a payment problem.
+function playSubscriptionAccess(subscriptionState, expiryTimeMillis, now) {
+  switch (subscriptionState) {
+    case 'SUBSCRIPTION_STATE_ACTIVE':
+      return {hasAccess: true, billingIssue: false};
+    case 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD':
+      return {hasAccess: true, billingIssue: true};
+    case 'SUBSCRIPTION_STATE_ON_HOLD':
+      return {hasAccess: false, billingIssue: true};
+    case 'SUBSCRIPTION_STATE_CANCELED':
+      return {
+        hasAccess: typeof expiryTimeMillis === 'number' && expiryTimeMillis > now,
+        billingIssue: false,
+      };
+    case 'SUBSCRIPTION_STATE_PAUSED':
+    case 'SUBSCRIPTION_STATE_PENDING':
+    case 'SUBSCRIPTION_STATE_EXPIRED':
+    default:
+      return {hasAccess: false, billingIssue: false};
+  }
+}
+module.exports.playSubscriptionAccess=playSubscriptionAccess;
+
+// Shapes the fields we persist out of a raw purchases.subscriptionsv2.get
+// response body. Always reads the first line item — this app sells one base
+// plan per subscription purchase, never a multi-line-item bundle.
+function extractPlaySubscription(response) {
+  const state = String(response && response.subscriptionState || '');
+  const lineItem = Array.isArray(response && response.lineItems) ? response.lineItems[0] : null;
+  const parsedExpiry = lineItem && lineItem.expiryTime ? Date.parse(lineItem.expiryTime) : NaN;
+  const expiryTimeMillis = Number.isFinite(parsedExpiry) ? parsedExpiry : null;
+  const access = playSubscriptionAccess(state, expiryTimeMillis, Date.now());
+  return {
+    state,
+    productId: (lineItem && lineItem.productId) || null,
+    expiryTimeMillis,
+    autoRenewing: Boolean(lineItem && lineItem.autoRenewingPlan && lineItem.autoRenewingPlan.autoRenewEnabled),
+    orderId: (response && response.latestOrderId) || null,
+    linkedPurchaseToken: (response && response.linkedPurchaseToken) || null,
+    hasAccess: access.hasAccess,
+    billingIssue: access.billingIssue,
+  };
+}
+module.exports.extractPlaySubscription=extractPlaySubscription;
+
+// Parses a decoded Real-time Developer Notification payload into
+// {purchaseToken, notificationType}, or null for anything that isn't a
+// subscription event (test pings, one-time-product or voided-purchase
+// notifications — this app sells subscriptions only).
+function parsePlayRtdn(payload) {
+  const notification = payload && payload.subscriptionNotification;
+  if (!notification || typeof notification.purchaseToken !== 'string' || !notification.purchaseToken) {
+    return null;
+  }
+  return {
+    purchaseToken: notification.purchaseToken,
+    notificationType: typeof notification.notificationType === 'number' ? notification.notificationType : null,
+  };
+}
+module.exports.parsePlayRtdn=parsePlayRtdn;
