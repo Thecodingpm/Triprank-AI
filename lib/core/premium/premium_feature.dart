@@ -14,7 +14,6 @@ enum PremiumFeature {
   ecoDrivingScore,
   personalizedImprovementPlan,
   exportTripPdf,
-  driverBattles,
   cockpitHud,
 }
 
@@ -135,14 +134,6 @@ const premiumFeatureData = <PremiumFeature, PremiumFeatureInfo>{
     description: 'Export trip data and analytics as professional PDF reports.',
     icon: Icons.picture_as_pdf,
     accentColor: Color(0xFFFF85A2),
-  ),
-  PremiumFeature.driverBattles: PremiumFeatureInfo(
-    feature: PremiumFeature.driverBattles,
-    title: '1v1 Driver Battles',
-    description:
-        'Unlimited 1v1 telemetry challenges and head-to-head ghost comparisons.',
-    icon: Icons.sports_motorsports,
-    accentColor: Color(0xFFFFB800),
   ),
   PremiumFeature.cockpitHud: PremiumFeatureInfo(
     feature: PremiumFeature.cockpitHud,
