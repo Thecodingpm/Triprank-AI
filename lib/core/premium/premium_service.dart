@@ -10,8 +10,23 @@ import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/services/google_play/play_purchase_token_bridge.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 
-/// Temporary QA switch. Must stay false in any real release build.
-const bool kUnlockAllFeaturesForTesting = false;
+/// Temporary QA switch. Never flip the literal here — enable only via
+/// `--dart-define=UNLOCK_ALL_FEATURES_FOR_TESTING=true` on a local test
+/// build, so the real App Store/Play Store build (built without that flag)
+/// can never ship with it on by accident.
+const bool kUnlockAllFeaturesForTesting = bool.fromEnvironment(
+  'UNLOCK_ALL_FEATURES_FOR_TESTING',
+);
+
+/// Lets the hard paywalls be dismissed in a standalone release/profile build
+/// built specifically for local testing (so it can launch untethered from
+/// the home screen, unlike a debug build). False unless explicitly passed
+/// at build time via `--dart-define=ALLOW_PAYWALL_TEST_DISMISS=true` — the
+/// real App Store/Play Store build is never built with that flag, so this
+/// is false in every shipped build.
+const bool kPaywallTestDismissBuild = bool.fromEnvironment(
+  'ALLOW_PAYWALL_TEST_DISMISS',
+);
 
 class PremiumState {
   final bool isPremium;

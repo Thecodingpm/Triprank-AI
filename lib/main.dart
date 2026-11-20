@@ -9,6 +9,8 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/firebase_options.dart';
+import 'package:trip_pulse_ai/core/locale/locale_provider.dart';
+import 'package:trip_pulse_ai/l10n/app_localizations.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/ui/theme/app_theme.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
@@ -24,6 +26,33 @@ import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 
 import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
 import 'package:trip_pulse_ai/core/tracking/drive_detection_coordinator.dart';
+
+/// Errors that are already handled with a visible, working fallback
+/// elsewhere in the app, so reporting them as fatal only inflates
+/// crash-free-user stats without reflecting a real app failure:
+///
+/// - mapbox_maps_flutter's [StyleSource.addSource] (style.dart) fires
+///   setStyleSourceProperties from inside a `.then()` callback it never
+///   returns, so that write is an orphaned Future with no error handler. If
+///   the map's platform view is torn down (trip ended, screen popped) in the
+///   narrow window before it completes, it rejects with a channel-error that
+///   surfaces here uncaught — a dropped internal SDK write, not a crash.
+/// - [NetworkImageLoadException] from a failed avatar fetch (bad network, a
+///   deleted file, or a Storage quota/billing block): `AvatarImage` already
+///   renders a local fallback image via its `errorBuilder`.
+/// - google_fonts' runtime font fetch throwing when there's no network:
+///   Flutter already renders with the platform fallback font instead.
+bool _isAlreadyHandledError(Object? error) {
+  if (error is PlatformException &&
+      error.code == 'channel-error' &&
+      (error.message?.contains('StyleManager.setStyleSourceProperties') ??
+          false)) {
+    return true;
+  }
+  if (error is NetworkImageLoadException) return true;
+  if (error.toString().contains('Failed to load font with url')) return true;
+  return false;
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,9 +76,19 @@ void main() async {
 
   // Route Flutter + platform-level crashes to Crashlytics. Disabled in debug
   // builds so local dev errors don't pollute real crash data.
-  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  FlutterError.onError = (details) {
+    if (_isAlreadyHandledError(details.exception)) {
+      FirebaseCrashlytics.instance.recordFlutterError(details, fatal: false);
+      return;
+    }
+    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+  };
   PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    FirebaseCrashlytics.instance.recordError(
+      error,
+      stack,
+      fatal: !_isAlreadyHandledError(error),
+    );
     return true;
   };
   await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(
@@ -85,12 +124,14 @@ class TripPulseApp extends ConsumerStatefulWidget {
   ConsumerState<TripPulseApp> createState() => _TripPulseAppState();
 }
 
-class _TripPulseAppState extends ConsumerState<TripPulseApp> {
+class _TripPulseAppState extends ConsumerState<TripPulseApp>
+    with WidgetsBindingObserver {
   late final GoRouter _router;
   late final FriendPresenceLifecycleController _presenceLifecycle;
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   FriendInviteLinkService? _friendInviteLinks;
   SocialLocationSample? _latestSocialLocation;
+  bool _isForeground = true;
 
   void _syncFriendPresence() {
     final recording = ref.read(tripRecordingProvider);
@@ -98,11 +139,14 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
     final ghostMode = ref.read(ghostModeProvider);
     final location = _latestSocialLocation;
     _presenceLifecycle.update(
-      // Ghost Mode overrides active recording: reusing the existing
-      // recording-gated publish/clear path means toggling it mid-trip
-      // correctly clears any already-published presence, the same way
-      // stopping the trip does.
-      isActivelyRecording: isRecording && !ghostMode,
+      // Visible to friends while actively recording (even if backgrounded
+      // mid-trip, e.g. screen locked) or simply while the app is open in
+      // the foreground — not just mid-drive. This keeps a friend's map pin
+      // from disappearing the instant they stop driving, without running
+      // location publishing while the app isn't in use. Ghost Mode always
+      // overrides both: toggling it mid-trip correctly clears any
+      // already-published presence, same as stopping the trip does.
+      shouldBeVisible: (isRecording || _isForeground) && !ghostMode,
       latitude: location?.latitude,
       longitude: location?.longitude,
       heading: location?.heading,
@@ -111,8 +155,17 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final isForeground = state == AppLifecycleState.resumed;
+    if (isForeground == _isForeground) return;
+    _isForeground = isForeground;
+    _syncFriendPresence();
+  }
+
+  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _router = createAppRouter();
     final friendService = ref.read(friendServiceProvider);
     _presenceLifecycle = FriendPresenceLifecycleController(
@@ -181,6 +234,7 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _presenceLifecycle.clear();
     _friendInviteLinks?.dispose();
     _router.dispose();
@@ -217,6 +271,11 @@ class _TripPulseAppState extends ConsumerState<TripPulseApp> {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,
+      // Null follows the phone's language; the picker on the welcome screen
+      // sets an explicit one.
+      locale: ref.watch(localeProvider),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       scaffoldMessengerKey: _messengerKey,
       routerConfig: _router,
     );

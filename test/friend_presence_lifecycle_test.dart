@@ -18,7 +18,7 @@ void main() {
     );
 
     lifecycle.update(
-      isActivelyRecording: true,
+      shouldBeVisible: true,
       latitude: 31.5,
       longitude: 74.3,
       heading: 90,
@@ -46,13 +46,13 @@ void main() {
     );
 
     lifecycle.update(
-      isActivelyRecording: true,
+      shouldBeVisible: true,
       latitude: 31.5,
       longitude: 74.3,
       heading: 90,
       speedKmh: 42,
     );
-    lifecycle.update(isActivelyRecording: false);
+    lifecycle.update(shouldBeVisible: false);
     await lifecycle.drain();
 
     expect(calls, ['publish', 'clear']);
@@ -76,14 +76,14 @@ void main() {
     );
 
     lifecycle.update(
-      isActivelyRecording: true,
+      shouldBeVisible: true,
       latitude: 31.5,
       longitude: 74.3,
       heading: 90,
       speedKmh: 42,
     );
-    lifecycle.update(isActivelyRecording: false); // saving
-    lifecycle.update(isActivelyRecording: false); // idle
+    lifecycle.update(shouldBeVisible: false); // saving
+    lifecycle.update(shouldBeVisible: false); // idle
     await lifecycle.drain();
 
     expect(publishCount, 1);
@@ -106,7 +106,7 @@ void main() {
       clear: () async => clearCount++,
     );
 
-    lifecycle.update(isActivelyRecording: false);
+    lifecycle.update(shouldBeVisible: false);
     await lifecycle.drain();
 
     expect(publishCount, 0);

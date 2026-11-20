@@ -8,7 +8,6 @@ import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trips/data/cloud_trip_sync_service.dart';
 import 'package:trip_pulse_ai/features/trips/data/route_codec.dart';
-import 'package:trip_pulse_ai/features/trips/domain/demo_trip_fixture.dart';
 
 class TripRepository {
   static final Map<String, Future<Database>> _databases = {};
@@ -361,16 +360,6 @@ class TripRepository {
   }
 
   Future<Trip?> getTripById(String id) async {
-    // Demo fixtures are memory-only and never written to the DB or cloud —
-    // resolve them directly so every screen that loads a trip by id (recap,
-    // replay, share) works identically for demo and real trips.
-    if (id.startsWith('local-demo')) {
-      for (final demo in DemoTripFixture.sampleDrives) {
-        if (demo.id == id) return demo;
-      }
-      return null;
-    }
-
     final db = await database;
     final maps = await db.query('trips', where: 'id = ?', whereArgs: [id]);
 

@@ -1,0 +1,11 @@
+{
+  "@@locale": "de",
+  "welcomeHeadline": "Jede Fahrt zählt.",
+  "welcomeTaglineScore": "Bewerte jede Fahrt",
+  "welcomeTaglineLeaderboard": "Steig in der Rangliste deines Landes auf",
+  "welcomeTaglineReplay": "Erlebe jede Route noch einmal",
+  "welcomeGetStarted": "Los geht’s",
+  "welcomeSignIn": "Schon ein Konto? Anmelden",
+  "languageTitle": "Sprache",
+  "languageAutomatic": "Automatisch"
+}

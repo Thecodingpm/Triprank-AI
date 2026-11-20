@@ -19,4 +19,14 @@ void main() {
     expect(packageForPlan(offers,'unknown'),isNull);
     expect(packageForPlan(null,'monthly'),isNull);
   });
+  test('weekly resolves exactly and never falls back', () {
+    final weekly=pkg(PackageType.weekly);
+    expect(packageForPlan(offering([weekly,pkg(PackageType.annual)]),'weekly'),same(weekly));
+    expect(packageForPlan(offering([pkg(PackageType.monthly)]),'weekly'),isNull);
+  });
+  test('secondary plan is weekly when offered, otherwise monthly', () {
+    expect(secondaryPlanFor(offering([pkg(PackageType.annual),pkg(PackageType.weekly),pkg(PackageType.monthly)])),'weekly');
+    expect(secondaryPlanFor(offering([pkg(PackageType.annual),pkg(PackageType.monthly)])),'monthly');
+    expect(secondaryPlanFor(null),'monthly');
+  });
 }

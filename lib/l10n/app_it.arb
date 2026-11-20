@@ -1,0 +1,11 @@
+{
+  "@@locale": "it",
+  "welcomeHeadline": "Fai contare ogni viaggio.",
+  "welcomeTaglineScore": "Un punteggio per ogni viaggio",
+  "welcomeTaglineLeaderboard": "Scala la classifica del tuo paese",
+  "welcomeTaglineReplay": "Rivivi ogni percorso",
+  "welcomeGetStarted": "Inizia",
+  "welcomeSignIn": "Hai già un account? Accedi",
+  "languageTitle": "Lingua",
+  "languageAutomatic": "Automatica"
+}

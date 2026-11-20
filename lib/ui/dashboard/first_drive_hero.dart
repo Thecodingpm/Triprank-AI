@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../features/location/social_location_source.dart';
 import '../../features/maps/domain/map_models.dart';
@@ -71,12 +72,31 @@ class _FirstDriveHeroState extends ConsumerState<FirstDriveHero> {
     );
   }
 
+  // Once permission/service is truly denied, the OS will not show its
+  // native prompt again — only Settings can grant it back, so that's the
+  // only actionable thing we can offer instead of a blank screen.
+  Future<void> _handleLocationAction(SocialLocationStatus status) async {
+    HapticFeedback.selectionClick();
+    if (status == SocialLocationStatus.serviceDisabled) {
+      await Geolocator.openLocationSettings();
+    } else {
+      await Geolocator.openAppSettings();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final location = ref.watch(socialLocationProvider).valueOrNull;
     final sample = location?.status == SocialLocationStatus.ready
         ? location?.sample
         : null;
+    final needsLocationAction = switch (location?.status) {
+      SocialLocationStatus.serviceDisabled ||
+      SocialLocationStatus.permissionDenied ||
+      SocialLocationStatus.permissionDeniedForever ||
+      SocialLocationStatus.unavailable => true,
+      _ => false,
+    };
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -155,7 +175,18 @@ class _FirstDriveHeroState extends ConsumerState<FirstDriveHero> {
               ),
             ),
             // Stand-in until the real map and its own puck are up.
-            if (!_mapReady)
+            if (!_mapReady && needsLocationAction)
+              Positioned(
+                left: 24,
+                right: 24,
+                top: height * _markerY - 70,
+                child: _LocationIssueCard(
+                  status: location!.status,
+                  message: location.message,
+                  onOpenSettings: () => _handleLocationAction(location.status),
+                ),
+              )
+            else if (!_mapReady)
               Positioned(
                 left: _size.width * _markerX - 80,
                 top: height * _markerY - 80,
@@ -285,6 +316,85 @@ class _FirstDriveHeadline extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Shown in place of the map when location is unavailable for a reason the
+/// user can actually fix — permission denied, service off, or a transient
+/// failure. The OS will not re-show its own permission prompt once denied,
+/// so Settings is the only real next step we can offer.
+class _LocationIssueCard extends StatelessWidget {
+  final SocialLocationStatus status;
+  final String? message;
+  final VoidCallback onOpenSettings;
+
+  const _LocationIssueCard({
+    required this.status,
+    required this.message,
+    required this.onOpenSettings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = status == SocialLocationStatus.serviceDisabled
+        ? Icons.location_off_rounded
+        : Icons.location_disabled_rounded;
+    final buttonLabel = status == SocialLocationStatus.serviceDisabled
+        ? 'Turn on location'
+        : 'Open Settings';
+    // Unavailable is transient and self-heals via the background retry
+    // loop, so there's nothing useful for the user to tap.
+    final showButton = status != SocialLocationStatus.unavailable;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      decoration: BoxDecoration(
+        color: const Color(0xE6111111),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF2A2A2A)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: const Color(0xFFE0B556), size: 28),
+          const SizedBox(height: 10),
+          Text(
+            message ?? 'We need your location to show the map.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.3,
+            ),
+          ),
+          if (showButton) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onOpenSettings,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE0B556),
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: Text(
+                  buttonLabel,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

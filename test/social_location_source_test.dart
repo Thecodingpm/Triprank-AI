@@ -142,7 +142,7 @@ void main() {
       clear: () async {},
     );
     lifecycle.update(
-      isActivelyRecording: true,
+      shouldBeVisible: true,
       latitude: 51.5074,
       longitude: -0.1278,
       heading: 0,

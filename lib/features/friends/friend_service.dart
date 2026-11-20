@@ -128,7 +128,7 @@ class FriendPresenceLifecycleController {
   bool get hasPublishedPresence => _hasPublishedPresence;
 
   void update({
-    required bool isActivelyRecording,
+    required bool shouldBeVisible,
     double? latitude,
     double? longitude,
     double? heading,
@@ -139,7 +139,7 @@ class FriendPresenceLifecycleController {
         longitude != null &&
         heading != null &&
         speedKmh != null;
-    if (isActivelyRecording && hasLocation) {
+    if (shouldBeVisible && hasLocation) {
       _hasPublishedPresence = true;
       _enqueue(
         () => _publish(

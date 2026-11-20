@@ -87,6 +87,16 @@ class AppTheme {
         labelStyle: GoogleFonts.inter(fontSize: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
+      // The app's purple brand color stays on buttons, chips, the nav bar —
+      // but a text field's cursor and selection shouldn't default to it: on
+      // the screens styled black-and-white (onboarding, vehicle setup) an
+      // unstyled TextField was otherwise falling back to this purple for
+      // its blinking caret. White reads correctly everywhere in the app.
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: Colors.white,
+        selectionColor: Color(0x55FFFFFF),
+        selectionHandleColor: Colors.white,
+      ),
     );
   }
 

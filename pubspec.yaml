@@ -1,13 +1,15 @@
 name: trip_pulse_ai
 description: "TripPulse AI - Smart driving trip tracker with AI-powered analytics"
 publish_to: 'none'
-version: 1.1.6+66
+version: 1.1.7+72
 
 environment:
   sdk: ^3.11.0-296.4.beta
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
 
   # State Management
@@ -125,6 +127,7 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  generate: true
   assets:
     - assets/images/
     - assets/images/paywall/

@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
-import 'package:trip_pulse_ai/ui/demo_trip/demo_trip_screen.dart';
 
 // ─── Data Point Models ────────────────────────────────────
 
@@ -175,33 +174,21 @@ class AnalyticsViewModel extends StateNotifier<AnalyticsState> {
       final List<Trip> allTrips;
       final double monthlyDist;
 
-      if (_ref.read(demoTripEnabledProvider)) {
-        // Demo trips are a small, fixed fixture rather than live data, so
-        // period filtering (which would otherwise drift stale against their
-        // hardcoded dates) is skipped — every period shows the same 5 trips.
-        allTrips = createDemoTrips();
-        trips = allTrips;
-        monthlyDist = allTrips.fold<double>(
-          0,
-          (sum, t) => sum + (t.analytics?.totalDistanceKm ?? 0),
-        );
-      } else {
-        final repo = _ref.read(tripRepositoryProvider);
-        final now = DateTime.now();
-        final periodDays = _periodDays(state.period);
-        final startDate = now.subtract(Duration(days: periodDays));
+      final repo = _ref.read(tripRepositoryProvider);
+      final now = DateTime.now();
+      final periodDays = _periodDays(state.period);
+      final startDate = now.subtract(Duration(days: periodDays));
 
-        trips = await repo.getTripsBetween(startDate, now);
-        allTrips = await repo.getAllTrips();
+      trips = await repo.getTripsBetween(startDate, now);
+      allTrips = await repo.getAllTrips();
 
-        // Monthly distance (last 30 days)
-        final monthStart = now.subtract(const Duration(days: 30));
-        final monthTrips = await repo.getTripsBetween(monthStart, now);
-        monthlyDist = monthTrips.fold<double>(
-          0,
-          (sum, t) => sum + (t.analytics?.totalDistanceKm ?? 0),
-        );
-      }
+      // Monthly distance (last 30 days)
+      final monthStart = now.subtract(const Duration(days: 30));
+      final monthTrips = await repo.getTripsBetween(monthStart, now);
+      monthlyDist = monthTrips.fold<double>(
+        0,
+        (sum, t) => sum + (t.analytics?.totalDistanceKm ?? 0),
+      );
 
       _processTrips(trips, allTrips, monthlyDist);
     } catch (_) {
@@ -379,6 +366,5 @@ class AnalyticsViewModel extends StateNotifier<AnalyticsState> {
 final analyticsProvider =
     StateNotifierProvider<AnalyticsViewModel, AnalyticsState>((ref) {
       ref.watch(tripRepositoryProvider);
-      ref.watch(demoTripEnabledProvider);
       return AnalyticsViewModel(ref);
     });

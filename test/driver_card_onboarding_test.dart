@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_screen.dart';
+import 'package:trip_pulse_ai/ui/onboarding/score_reveal.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
 
 class _Profile extends UserProfileService {
@@ -99,27 +100,42 @@ void main() {
       await tester.tap(find.text('Continue with Motorbike'));
       await tester.pumpAndSettle();
       expect(find.text('Tell us about your bike'), findsOneWidget);
+      // Make and Year both start on a neutral "Select..." placeholder, not
+      // a silently pre-filled default, so Continue stays disabled until all
+      // three fields — Make, Model and Year — are actually confirmed.
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Select make'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aprilia').last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Select model'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('RS 660').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull,
       );
-      await tester.enterText(find.byType(TextField), 'Ali');
+      await tester.tap(find.text('Select year'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('${DateTime.now().year + 1}').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      // Driving frequency has its own screen, right after the vehicle —
+      // its own question, not an addendum tucked under "what brings you
+      // here?" — and it's the one that feeds the projected-score payoff
+      // later on.
+      expect(find.text('How often do you drive?'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Daily'));
       await tester.pump();
-      expect(find.text('Use 4–20 characters.'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Taken');
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump();
-      expect(find.text('That name is taken. Try another.'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Alex');
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump();
-      expect(find.text('Name available'), findsOneWidget);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       // Country step is separate from the profile step, and pre-fills from
@@ -135,15 +151,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('What brings you here?'), findsOneWidget);
-      await tester.tap(find.text('Improve my driving').first);
-      await tester.pump();
-      await tester.tap(find.text('Daily'));
-      await tester.pump();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      // Step 4 advances immediately. Network-backed profile persistence is
-      // intentionally deferred to the dedicated build-profile screen.
+      // "What brings you here?" used to come right after the country step
+      // — removed as a near-duplicate of the "What's your goal?" question
+      // later in the flow, so country now leads straight into the account
+      // step.
+      // Profile data gathered so far isn't persisted until the dedicated
+      // build-profile screen, reached well after the driver profile step.
       expect(profile.name, isEmpty);
       expect(profile.country, isEmpty);
       expect(profile.done, isFalse);
@@ -163,31 +176,85 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Explore without location'));
+      await tester.pumpAndSettle();
+      // What's your goal?, asked right before the driver profile so the
+      // profile-build screen that follows can point straight at it.
+      expect(find.text('What’s your goal?'), findsOneWidget);
+      await tester.tap(find.text('Drive safer'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your driver profile'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.enterText(find.byType(TextField), 'Ali');
+      await tester.pump();
+      expect(find.text('Use 4–20 characters.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Taken');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.text('That name is taken. Try another.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Alex');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.text('Name available'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
       // The "Building your profile" checklist (shown leaving this step,
       // ahead of the summary reveal) pauses briefly then reveals its 4
-      // items at uneven, item-specific intervals (~7.7s total);
+      // items at uneven, item-specific intervals (~11.1s total);
       // pumpAndSettle's 100ms-step heuristic doesn't reliably carry a
       // multi-stage staggered animation like this one all the way through,
       // so jump past its known total duration explicitly.
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 8500));
+      await tester.pump(const Duration(milliseconds: 11600));
       await tester.pumpAndSettle();
       expect(profile.name, 'Alex');
       expect(profile.country, 'Pakistan');
       expect(prefs.getString('onboarding_vehicle_type'), 'Motorbike');
       expect(prefs.getInt('onboarding_driving_focus'), 1);
       expect(prefs.getString('onboarding_driving_frequency'), 'Daily');
-      // New "What's your goal?" step, inserted right before the summary so
-      // the paywall that follows feels tailored to a choice just made.
-      expect(find.text('What’s your goal?'), findsOneWidget);
-      await tester.tap(find.text('Drive safer'));
-      await tester.pump();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Alex, you’re ready.'), findsOneWidget);
+      // The celebration headline reveals word by word (separate Text
+      // widgets internally), collapsed back into one Semantics label.
+      expect(find.bySemanticsLabel('Alex, you’re ready.'), findsOneWidget);
       expect(find.text('Miles · mph'), findsOneWidget);
       expect(profile.done, isFalse);
       await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      // Projected score is now a press-and-hold reveal (illustrative only:
+      // base 70 for a motorbike, +14 for a daily rider — see
+      // _projectedScoreBounds) rather than plain text, so the score only
+      // appears after actually holding the button for its full duration.
+      expect(
+        find.text('Press and hold to reveal your score'),
+        findsOneWidget,
+      );
+      expect(find.text('70–84'), findsNothing);
+      final holdGesture = await tester.startGesture(
+        tester.getCenter(find.byType(ScoreRevealCard)),
+      );
+      // A beat for the tap recognizer to resolve onTapDown through the
+      // gesture arena before jumping the clock forward.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1900));
+      await holdGesture.up();
+      // The hold's completion triggers a real Future.delayed (the brief
+      // white beat) before the count-up animation even starts — a Timer
+      // scheduled as a side effect of a Ticker callback doesn't resolve
+      // within the same pump() call that completed the Ticker, so it needs
+      // its own explicit pump before pumpAndSettle can track the
+      // count-up animation that follows it.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text('70–84'), findsOneWidget);
+      // No Continue button on this step — the reveal itself finishes
+      // onboarding after a short pause to actually read the score, straight
+      // to the paywall (the social-proof screen that used to sit here was
+      // removed — this app has no real reviews or downloads to honestly
+      // show yet).
+      await tester.pump(const Duration(milliseconds: 2700));
+      await tester.pump();
       await tester.pumpAndSettle();
       if (kUnlockAllFeaturesForTesting) {
         expect(find.text('Dashboard destination'), findsOneWidget);

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,7 +25,14 @@ class LeaderboardScreen extends ConsumerWidget {
     final premium = ref.watch(premiumServiceProvider);
     final isPro = premium.hasFeature(PremiumFeature.leaderboardAccess);
 
-    if (!isPro) {
+    // This paywall is shown inline (not pushed as a route), so its close
+    // button has nowhere to navigate back to — in debug builds, or a
+    // release/profile build compiled with
+    // --dart-define=ALLOW_PAYWALL_TEST_DISMISS=true, skip it entirely
+    // instead so local testing can reach the real screen. Always shown in
+    // the real App Store/Play Store build.
+    final allowTestBypass = kDebugMode || kPaywallTestDismissBuild;
+    if (!isPro && !allowTestBypass) {
       return EnroadPaywallView(
         allowDismiss: false,
         hero: PaywallHero.rank,

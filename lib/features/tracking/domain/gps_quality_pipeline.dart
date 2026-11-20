@@ -49,14 +49,14 @@ class _KalmanFilter1D {
   double _x; // state estimate
   bool _initialised = false;
 
-  double update(double measurement) {
+  double update(double measurement, {double? processNoiseOverride}) {
     if (!_initialised) {
       _x = measurement;
       _initialised = true;
       return _x;
     }
     // Predict
-    _p = _p + _q;
+    _p = _p + (processNoiseOverride ?? _q);
     // Update
     final k = _p / (_p + _r);
     _x = _x + k * (measurement - _x);
@@ -68,6 +68,18 @@ class _KalmanFilter1D {
     _x = seedValue;
     _p = _r;
     _initialised = true;
+  }
+
+  /// Caps the estimation-error covariance to what it would be at steady
+  /// state under this filter's own (base) process noise. Used when falling
+  /// back from the high-trust moving profile to the base profile for a
+  /// suspected outlier: without this, the covariance built up while
+  /// trusting raw GPS fast would otherwise still inflate the gain on this
+  /// very sample, partly defeating the point of falling back at all.
+  void capToBaseSteadyState() {
+    // Steady state of p_{n+1} = (p_n + q) * r / (p_n + q + r) solved for p.
+    final steady = (sqrt(_q * _q + 4 * _q * _r) - _q) / 2;
+    if (_p > steady) _p = steady;
   }
 
   bool get initialised => _initialised;
@@ -103,6 +115,12 @@ class GpsQualityPipeline {
   int _consecutiveStationarySamples = 0;
   int _consecutiveMovingSamples = 0;
 
+  // Distance covered by the moving-candidate samples that are still proving
+  // themselves (building towards stationaryLockExitSamples) while the lock
+  // is technically still on. Credited to the total once they prove it was
+  // real movement (lock releases); discarded if the run breaks early (jitter).
+  double _pendingUnlockDistanceMeters = 0;
+
   // ── Per-session state ──────────────────────────────────────────────────────
   CleanGpsSample? _prev; // last accepted clean sample
 
@@ -119,6 +137,13 @@ class GpsQualityPipeline {
   double _anchorAccuracyM = double.infinity;
   double _displaySpeedMps = 0; // EMA-smoothed display speed
   double _prevTrustedSpeedMps = 0; // last trusted speed for fallback
+
+  // A raw fix that jumped further than recent speed makes plausible (e.g. a
+  // multipath reflection off a building) is held here unconfirmed instead of
+  // being trusted immediately. It's only treated as real movement once a
+  // second consecutive sample lands near the same place.
+  double? _pendingOutlierLat;
+  double? _pendingOutlierLon;
 
   // ── Top-speed confidence window ────────────────────────────────────────────
   final List<double> _speedWindow = []; // ring of recent trusted speeds
@@ -170,6 +195,7 @@ class GpsQualityPipeline {
     _hasExitedStationaryLock = false;
     _consecutiveStationarySamples = 0;
     _consecutiveMovingSamples = 0;
+    _pendingUnlockDistanceMeters = 0;
     _prev = null;
     _prevFilteredLat = null;
     _prevFilteredLon = null;
@@ -178,6 +204,8 @@ class GpsQualityPipeline {
     _anchorAccuracyM = double.infinity;
     _displaySpeedMps = 0;
     _prevTrustedSpeedMps = 0;
+    _pendingOutlierLat = null;
+    _pendingOutlierLon = null;
     _speedWindow.clear();
     _confirmedTopSpeedKmh = 0;
     _pendingTopSpeed = null;
@@ -264,8 +292,77 @@ class GpsQualityPipeline {
       if (_prev != null) _filterResetCount++;
     }
 
-    final filteredLat = _kfLat.update(raw.latitude);
-    final filteredLon = _kfLon.update(raw.longitude);
+    // The raw platform speed is already available here, before the full
+    // trusted-speed/lock machinery runs — use it as an early, cheap signal
+    // to pick a tracking-speed profile instead of always smoothing hard.
+    // A heavily-smoothed filter lags behind a genuinely moving target,
+    // which otherwise silently eats real distance right after every stop.
+    var plausiblyMoving =
+        rawSpeed != null && rawSpeed * 3.6 >= _cfg.stationaryLockExitSpeedKmh;
+
+    // Trusting raw GPS fast while moving (above) makes a single bad fix —
+    // e.g. a multipath reflection off a building — snap the live position
+    // almost straight onto it instead of smoothing it out, which is what
+    // draws the route through a house. Gate it: a raw jump bigger than
+    // recent speed makes plausible only gets full trust once a second,
+    // independent sample lands near the same spot (i.e. it's real motion,
+    // not a one-off echo).
+    if (plausiblyMoving &&
+        _prevFilteredLat != null &&
+        _prevFilteredLon != null) {
+      final dtSeconds = _prev != null
+          ? raw.timestamp.difference(_prev!.timestamp).inMilliseconds / 1000.0
+          : 1.0;
+      if (dtSeconds > 0) {
+        final rawJumpMeters = _haversine(
+          _prevFilteredLat!,
+          _prevFilteredLon!,
+          raw.latitude,
+          raw.longitude,
+        );
+        final plausibleJumpMeters =
+            _prevTrustedSpeedMps * dtSeconds * 1.1 + 3.0;
+
+        if (rawJumpMeters > plausibleJumpMeters) {
+          final pendingLat = _pendingOutlierLat;
+          final pendingLon = _pendingOutlierLon;
+          final confirmedByRepeat =
+              pendingLat != null &&
+              pendingLon != null &&
+              _haversine(pendingLat, pendingLon, raw.latitude, raw.longitude) <
+                  6.0;
+          if (confirmedByRepeat) {
+            _pendingOutlierLat = null;
+            _pendingOutlierLon = null;
+          } else {
+            _pendingOutlierLat = raw.latitude;
+            _pendingOutlierLon = raw.longitude;
+            plausiblyMoving = false;
+            // Undo the covariance build-up from recent high-trust samples so
+            // this fallback sample is smoothed as hard as a fresh one would
+            // be, not softened by borrowed trust from before the glitch.
+            _kfLat.capToBaseSteadyState();
+            _kfLon.capToBaseSteadyState();
+          }
+        } else {
+          _pendingOutlierLat = null;
+          _pendingOutlierLon = null;
+        }
+      }
+    }
+
+    final kalmanProcessNoise = plausiblyMoving
+        ? _cfg.kalmanMovingProcessNoise
+        : null;
+
+    final filteredLat = _kfLat.update(
+      raw.latitude,
+      processNoiseOverride: kalmanProcessNoise,
+    );
+    final filteredLon = _kfLon.update(
+      raw.longitude,
+      processNoiseOverride: kalmanProcessNoise,
+    );
 
     // ── STAGE 7: Speed hierarchy ───────────────────────────────────────────
     final trustedSpeed = _computeTrustedSpeed(
@@ -336,9 +433,18 @@ class GpsQualityPipeline {
             trustedSpeedKmh >= 15.0) {
           _stationaryLocked = false;
           _hasExitedStationaryLock = true;
+          // These candidate samples just proved themselves to be real
+          // movement, not jitter — credit the ground they covered instead
+          // of losing it. (This sample's own increment is handled by the
+          // normal Stage 11 path below, now that the lock is off.)
+          _totalDistanceMeters += _pendingUnlockDistanceMeters;
+          _pendingUnlockDistanceMeters = 0;
+        } else {
+          _pendingUnlockDistanceMeters += rawIncrement;
         }
       } else {
         _consecutiveMovingSamples = 0;
+        _pendingUnlockDistanceMeters = 0;
       }
     } else {
       if (isCandidateMovingSample) {

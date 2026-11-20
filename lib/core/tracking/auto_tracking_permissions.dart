@@ -1,7 +1,23 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
+import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
+
+/// Runs the full automatic-trip-detection opt-in: the permission requests,
+/// then persisting the result to [AutoDriveDetector]. Shared by onboarding
+/// and the post-first-trip prompt so both go through the exact same flow.
+Future<bool> enableAutomaticTrips(BuildContext context, WidgetRef ref) async {
+  final enabled = await requestAutomaticTripTrackingPermissions(
+    context,
+    requestNotifications: () =>
+        ref.read(notificationServiceProvider).requestPermission(),
+  );
+  await ref.read(autoDriveDetectorProvider).setEnabled(enabled);
+  return enabled;
+}
 
 /// Requests the permissions needed for hands-free trip detection.
 ///
@@ -12,44 +28,10 @@ Future<bool> requestAutomaticTripTrackingPermissions(
   BuildContext context, {
   Future<bool> Function()? requestNotifications,
 }) async {
-  final accepted = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => AlertDialog(
-      backgroundColor: const Color(0xFF141414),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: Color(0xFF303030)),
-      ),
-      title: const Text(
-        'Automatic trip detection',
-        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-      ),
-      content: const Text(
-        'TripRank collects location data in the background to detect when a drive starts, record its route, speed and distance, and finish the trip after you park — even when the app is closed or not in use.\n\nYou will see a notification whenever recording starts and after the trip ends. You can turn this off in Settings.',
-        style: TextStyle(color: Color(0xFFC2C2C2), height: 1.5),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text(
-            'Not now',
-            style: TextStyle(color: Color(0xFFAAAAAA)),
-          ),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-          ),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Enable'),
-        ),
-      ],
-    ),
-  );
-  if (accepted != true) return false;
-
+  // No custom pre-permission dialog here by design — the onboarding
+  // screen's own copy already explains what this does, so tapping "Enable
+  // automatic trips" goes straight into the real system prompts instead of
+  // making the user click through an extra app-drawn dialog first.
   var foreground = await Permission.locationWhenInUse.status;
   if (!foreground.isGranted) {
     foreground = await Permission.locationWhenInUse.request();

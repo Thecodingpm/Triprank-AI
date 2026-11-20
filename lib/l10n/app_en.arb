@@ -1,0 +1,35 @@
+{
+  "@@locale": "en",
+  "welcomeHeadline": "Make every drive count.",
+  "@welcomeHeadline": {
+    "description": "Welcome screen headline. Revealed word by word (or character by character in languages without spaces)."
+  },
+  "welcomeTaglineScore": "Score every drive",
+  "@welcomeTaglineScore": {
+    "description": "Rotating line under the welcome headline."
+  },
+  "welcomeTaglineLeaderboard": "Climb your country’s leaderboard",
+  "@welcomeTaglineLeaderboard": {
+    "description": "Rotating line under the welcome headline."
+  },
+  "welcomeTaglineReplay": "Replay every route",
+  "@welcomeTaglineReplay": {
+    "description": "Rotating line under the welcome headline."
+  },
+  "welcomeGetStarted": "Get Started",
+  "@welcomeGetStarted": {
+    "description": "Main button on the welcome screen."
+  },
+  "welcomeSignIn": "Already have an account? Sign in",
+  "@welcomeSignIn": {
+    "description": "Link under the main button on the welcome screen."
+  },
+  "languageTitle": "Language",
+  "@languageTitle": {
+    "description": "Title of the language picker."
+  },
+  "languageAutomatic": "Automatic",
+  "@languageAutomatic": {
+    "description": "Language picker option that follows the phone's language."
+  }
+}
