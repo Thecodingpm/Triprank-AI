@@ -12,9 +12,12 @@ import 'package:trip_pulse_ai/ui/premium_screen/subscription_setup_view.dart';
 import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// Lets the first-time/onboarding paywall be closed without subscribing.
-// Must stay false in any real release build — this is the hard-paywall gate.
-const _kDevAllowDismissOnboardingPaywall = false;
+// Lets the first-time/onboarding paywall be closed without subscribing, for
+// local testing only. True in debug builds, or in a release/profile build
+// explicitly compiled with --dart-define=ALLOW_PAYWALL_TEST_DISMISS=true.
+// Always false in the real App Store/Play Store build.
+const _kDevAllowDismissOnboardingPaywall =
+    kDebugMode || kPaywallTestDismissBuild;
 
 // ─── Amber gold accent ───────────────────────────────────────────────────────
 const _kAmber = Color(0xFFFFB800);

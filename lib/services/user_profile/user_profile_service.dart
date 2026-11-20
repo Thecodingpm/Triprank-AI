@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -755,6 +756,41 @@ class UserProfileService {
     final user = _auth.currentUser;
     if (user == null) return false;
     return user.providerData.any((p) => p.providerId == 'google.com');
+  }
+
+  /// Whether current account is signed in with Apple. Apple already supplies
+  /// the user's name/email, so the app must not ask for them again
+  /// (App Store Guideline 4 – Sign in with Apple).
+  bool get isLinkedToApple {
+    if (Firebase.apps.isEmpty && _injectedAuth == null) return false;
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    return user.providerData.any((p) => p.providerId == 'apple.com');
+  }
+
+  /// Picks a valid, unclaimed display name without asking the user, seeded
+  /// from the provider-supplied name when there is one.
+  Future<String> resolveAutoDisplayName(String? seed) async {
+    final cleaned = (seed ?? '')
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_. -]'), '')
+        .trim();
+    final base = cleaned.length >= 4
+        ? (cleaned.length > 16 ? cleaned.substring(0, 16).trim() : cleaned)
+        : 'Driver';
+    final rng = Random();
+    final candidates = <String>[
+      if (cleaned.length >= 4 && cleaned.length <= 20) cleaned,
+      for (var i = 0; i < 5; i++) '$base${1000 + rng.nextInt(9000)}',
+    ];
+    for (final candidate in candidates) {
+      if (nameValidationError(candidate) != null) continue;
+      try {
+        if (await isNameAvailable(candidate)) return candidate;
+      } catch (_) {
+        break;
+      }
+    }
+    return 'Driver${100000 + rng.nextInt(900000)}';
   }
 
   /// Whether the account is linked to any provider (email or Google).

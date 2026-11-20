@@ -509,12 +509,19 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
       return;
     }
     // _syncProjectMarkers() (called alongside this on every camera-change
-    // tick) is what actually keeps markers in lockstep with the map now —
-    // this async, platform-channel-based path only needs to run often
-    // enough to correct any drift (e.g. a tilted camera, where the sync
-    // projection bails out) or supply the first position before any camera
-    // event has fired. No need for it to chase the frame rate anymore.
-    const throttle = Duration(milliseconds: 200);
+    // tick) is what actually keeps markers in lockstep with the map for a
+    // flat (pitch ~0) camera. But it bails out entirely for a tilted camera
+    // (the flat Mercator projection can't account for perspective), which
+    // is the camera TripRank actually drives with while recording — so for
+    // a tilted camera this async path isn't an occasional drift correction,
+    // it's the ONLY thing moving the marker. A 200ms throttle against a
+    // 60fps gesture reads as the marker visibly snapping/jumping instead of
+    // tracking smoothly. Run it near frame-rate while tilted; the slower
+    // throttle is fine once flat, since the sync path is doing the real work.
+    final isTilted = (_liveCameraState?.pitch ?? 0).abs() > 0.5;
+    final throttle = isTilted
+        ? const Duration(milliseconds: 16)
+        : const Duration(milliseconds: 200);
     _throttleTimer = Timer(throttle, () {
       if (!mounted) return;
       _updateFreeMarkerPosition();
@@ -862,7 +869,11 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                   widget.onGesture?.call();
                   _nextMarkerUpdateIsDataDriven = false;
                   _cameraGeneration++;
-                  _scheduleMarkerUpdate();
+                  // See onCameraChangeListener: don't chase a tilted camera
+                  // mid-gesture, onMapIdleListener corrects it once settled.
+                  if ((_liveCameraState?.pitch ?? 0).abs() <= 0.5) {
+                    _scheduleMarkerUpdate();
+                  }
                 },
                 onZoomListener: (_) {
                   final wasFollowing = widget.adapter.isFollowing;
@@ -871,7 +882,9 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                   widget.onGesture?.call();
                   _nextMarkerUpdateIsDataDriven = false;
                   _cameraGeneration++;
-                  _scheduleMarkerUpdate();
+                  if ((_liveCameraState?.pitch ?? 0).abs() <= 0.5) {
+                    _scheduleMarkerUpdate();
+                  }
                 },
                 onCameraChangeListener: (cameraChangedEventData) {
                   final camera = cameraChangedEventData.cameraState;
@@ -879,13 +892,23 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                   if (!widget.adapter.isFollowing) {
                     // Synchronous projection from the camera state the SDK
                     // just handed us keeps markers in lockstep with the map
-                    // on every frame; the async path still runs underneath
-                    // as a periodic correction (e.g. for tilted camera,
-                    // where the flat projection above bails out).
+                    // on every frame — but only works for a flat (untilted)
+                    // camera; it's a no-op otherwise (see
+                    // projectMercatorCoordinate). For a tilted camera there
+                    // is no correct per-frame fix without reimplementing
+                    // Mapbox's 3D camera projection, which isn't safe to do
+                    // without a way to visually verify pixel alignment
+                    // against the real renderer. So: don't chase a tilted
+                    // camera mid-gesture at all (that chase, via the async
+                    // platform-channel path, is what reads as jumping) —
+                    // freeze the marker where it is and let onMapIdleListener
+                    // below apply one clean correction once the camera
+                    // actually settles.
                     _nextMarkerUpdateIsDataDriven = false;
                     _cameraGeneration++;
                     _syncProjectMarkers();
-                    _scheduleMarkerUpdate();
+                    final isTilted = camera.pitch.abs() > 0.5;
+                    if (!isTilted) _scheduleMarkerUpdate();
                   }
                   widget.onCameraChanged?.call(
                     MapCameraState(
@@ -898,6 +921,16 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
                       pitch: camera.pitch,
                     ),
                   );
+                },
+                // The camera has stopped moving — the one moment a tilted
+                // camera's marker position can be corrected properly instead
+                // of chased frame-by-frame (see onCameraChangeListener).
+                onMapIdleListener: (_) {
+                  if (!widget.adapter.isFollowing) {
+                    _nextMarkerUpdateIsDataDriven = false;
+                    _cameraGeneration++;
+                    _updateFreeMarkerPosition();
+                  }
                 },
               ),
             ),

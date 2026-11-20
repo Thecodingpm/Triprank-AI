@@ -730,5 +730,82 @@ void main() {
         expect(updated.maxTeleportImpliedSpeedKmh, equals(500.0));
       },
     );
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Test R: Short pull-away from a stop credits the unlock-proving samples
+    // ─────────────────────────────────────────────────────────────────────────
+    test('Test R: Short ~12m pull-away from a stop is not discarded by the '
+        'stationary-lock exit transition', () {
+      const lonPerMeter = 1 / 111320.0;
+      // 1. Establish a genuine stationary lock first.
+      for (int i = 0; i < 3; i++) {
+        pipeline.process(
+          makeSample(
+            lat: 37.7749,
+            lon: -122.4194,
+            speedMps: 0.0,
+            offsetSeconds: i,
+          ),
+        );
+      }
+      expect(pipeline.isStationaryLocked, isTrue);
+
+      // 2. Pull away ~2 m/s (7.2 km/h) for 6 one-second fixes (~12m).
+      for (int i = 1; i <= 6; i++) {
+        pipeline.process(
+          makeSample(
+            lat: 37.7749,
+            lon: -122.4194 + (i * 2.0 * lonPerMeter),
+            speedMps: 2.0,
+            offsetSeconds: 3 + i,
+          ),
+        );
+      }
+
+      // The samples that proved this was real movement (building towards
+      // stationaryLockExitSamples) must be credited, not discarded — only
+      // genuine jitter that never leads to an exit should be thrown away.
+      expect(pipeline.hasExitedStationaryLock, isTrue);
+      expect(pipeline.totalDistanceMeters, greaterThan(4.0));
+    });
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Test S: A single multipath-style lateral spike doesn't snap the live
+    // position off the road (e.g. into a building) while driving.
+    // ─────────────────────────────────────────────────────────────────────────
+    test('Test S: One-off lateral GPS spike while driving stays close to the '
+        'real road instead of snapping onto the bad fix', () {
+      const lonPerMeter = 1 / 111320.0;
+      const latPerMeter = 1 / 110540.0;
+      double? peakLateralOffsetM;
+
+      // Driving straight at 40 km/h (11.1 m/s). On sample 5, a single
+      // reflection (e.g. off a building) pushes the raw fix ~18m sideways
+      // for one reading only, then GPS recovers on the next sample.
+      for (int i = 0; i <= 10; i++) {
+        final forwardMeters = i * 11.1;
+        var lon = -122.4194;
+        if (i == 5) lon += 18.0 * lonPerMeter;
+        final clean = pipeline.process(
+          makeSample(
+            lat: 37.7749 + forwardMeters * latPerMeter,
+            lon: lon,
+            speedMps: 11.1,
+            headingDegrees: 0.0,
+            accuracy: 6.0,
+            offsetSeconds: i,
+          ),
+        );
+        final offset = (clean.longitude - (-122.4194)).abs() / lonPerMeter;
+        if (peakLateralOffsetM == null || offset > peakLateralOffsetM) {
+          peakLateralOffsetM = offset;
+        }
+      }
+
+      // A typical single-lane road is ~3-3.5m wide; a two-way street is
+      // rarely much over 10m kerb-to-kerb. Snapping the displayed position
+      // anywhere near a building means staying well inside that.
+      expect(peakLateralOffsetM, lessThan(10.0));
+    });
   });
 }

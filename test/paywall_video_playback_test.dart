@@ -20,8 +20,9 @@ void main() {
     await tester.pump();
 
     expect(find.byIcon(Icons.close_rounded), findsNothing);
-    expect(find.text('MONTHLY'), findsOneWidget);
-    expect(find.text('ANNUAL'), findsOneWidget);
+    // No offerings loaded: the second plan falls back to monthly.
+    expect(find.text('Yearly Plan'), findsOneWidget);
+    expect(find.text('Monthly Plan'), findsOneWidget);
     expect(find.textContaining('Cancel anytime'), findsWidgets);
     expect(find.textContaining('spots left'), findsNothing);
     expect(find.text('10K+'), findsNothing);

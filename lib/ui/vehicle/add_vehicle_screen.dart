@@ -4,13 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/core/vehicle/data/vehicle_catalog.dart';
 import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
+import 'package:trip_pulse_ai/ui/onboarding/vehicle_card.dart';
 
 class AddVehicleScreen extends ConsumerStatefulWidget {
   final String vehicleType; // 'Car' or 'Motorbike'
   final Vehicle? initialVehicle;
   final VoidCallback? onCancel;
   final ValueChanged<Vehicle>? onVehicleAdded;
-  final double progress; // Progress bar value (e.g. 0.4 - 0.5)
+  final double progress; // Progress bar value, 0-1
+  final String stepLabel; // e.g. '02 / 11', matching the caller's own header
 
   const AddVehicleScreen({
     super.key,
@@ -18,20 +20,41 @@ class AddVehicleScreen extends ConsumerStatefulWidget {
     this.initialVehicle,
     this.onCancel,
     this.onVehicleAdded,
-    this.progress = 0.45,
+    this.progress = 0.1,
+    this.stepLabel = '01 / 11',
   });
 
   static Future<Vehicle?> push(
     BuildContext context, {
     String vehicleType = 'Motorbike',
     Vehicle? initialVehicle,
+    double progress = 0.1,
+    String stepLabel = '01 / 11',
   }) {
     return Navigator.of(context).push<Vehicle>(
-      MaterialPageRoute<Vehicle>(
-        builder: (ctx) => AddVehicleScreen(
-          vehicleType: vehicleType,
-          initialVehicle: initialVehicle,
-        ),
+      PageRouteBuilder<Vehicle>(
+        // A plain cross-fade, matching the fade already used to move
+        // between every other onboarding step — not the platform's native
+        // slide-in-from-the-right. That slide reverses on pop, so tapping
+        // Continue here (which pops, with the finished vehicle, to return
+        // to the flow) played the exact same animation as hitting the OS
+        // back button: sliding away to the right. A fade has no direction,
+        // so Continue no longer reads as "going backward".
+        transitionDuration: const Duration(milliseconds: 320),
+        reverseTransitionDuration: const Duration(milliseconds: 280),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            AddVehicleScreen(
+              vehicleType: vehicleType,
+              initialVehicle: initialVehicle,
+              progress: progress,
+              stepLabel: stepLabel,
+            ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -46,6 +69,11 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
   late String _selectedMake;
   late final TextEditingController _modelController;
   bool _saving = false;
+  // Make and year both start pre-filled with a sensible default, so
+  // "picked" alone can't tell the preview card what the user has actually
+  // confirmed yet — these track that explicitly, for its staged reveal.
+  late bool _makeConfirmed;
+  late bool _yearConfirmed;
 
   bool get _isBike =>
       _vehicleType.toLowerCase() == 'motorbike' ||
@@ -55,22 +83,26 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
   List<VehicleMakeInfo> get _availableMakes =>
       VehicleCatalog.getMakesForType(_vehicleType);
 
+  // Null, not the first catalog entry, when the make isn't in the curated
+  // list — e.g. a brand the user typed in by hand — so a make we don't
+  // recognize never silently inherits some other brand's popular models.
   VehicleMakeInfo? get _currentMakeInfo {
-    try {
-      return _availableMakes.firstWhere(
-        (m) => m.make.toLowerCase() == _selectedMake.toLowerCase(),
-      );
-    } catch (_) {
-      return _availableMakes.isNotEmpty ? _availableMakes.first : null;
+    for (final m in _availableMakes) {
+      if (m.make.toLowerCase() == _selectedMake.toLowerCase()) return m;
     }
+    return null;
   }
 
   List<String> get _popularModels =>
       _currentMakeInfo?.popularModels ?? const [];
 
-  bool get _isValid =>
-      _selectedMake.trim().isNotEmpty &&
-      _modelController.text.trim().isNotEmpty;
+  // Make and year both start pre-filled with a default, so checking that
+  // they're merely non-empty would let Continue enable without the user
+  // ever touching them — require they were actually opened and confirmed,
+  // same as Model already effectively requires by starting blank.
+  bool get _isValid => _makeConfirmed && _modelHasValue && _yearConfirmed;
+
+  bool get _modelHasValue => _modelController.text.trim().isNotEmpty;
 
   @override
   void initState() {
@@ -88,6 +120,10 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
           : (makes.isNotEmpty ? makes.first.make : 'BMW');
       _selectedYear = DateTime.now().year;
     }
+    // Editing an already-saved vehicle: every field was already confirmed
+    // on a previous visit, so skip the reveal and show it fully lit.
+    _makeConfirmed = init != null;
+    _yearConfirmed = init != null;
 
     _modelController = TextEditingController(text: init?.model ?? '');
     _modelController.addListener(() => setState(() {}));
@@ -146,7 +182,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
     final years = VehicleCatalog.recentYears;
     final picked = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: const Color(0xFF14161B),
+      backgroundColor: const Color(0xFF141414),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -175,7 +211,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                   ),
                 ),
               ),
-              const Divider(color: Color(0xFF22252E)),
+              const Divider(color: Color(0xFF262626)),
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,
@@ -207,7 +243,10 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
     );
 
     if (picked != null && mounted) {
-      setState(() => _selectedYear = picked);
+      setState(() {
+        _selectedYear = picked;
+        _yearConfirmed = true;
+      });
     }
   }
 
@@ -217,7 +256,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
     final picked = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF14161B),
+      backgroundColor: const Color(0xFF141414),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -240,6 +279,14 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                             ),
                       )
                       .toList();
+            // The curated list only covers the most common brands — anyone
+            // whose make isn't on it can still type it in and continue,
+            // the same way an unlisted model already can below.
+            final canUseCustom =
+                query.trim().isNotEmpty &&
+                !makes.any(
+                  (m) => m.make.toLowerCase() == query.trim().toLowerCase(),
+                );
 
             return SafeArea(
               child: SizedBox(
@@ -273,16 +320,17 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: TextField(
+                        cursorColor: Colors.white,
                         style: const TextStyle(color: Colors.white),
                         decoration: InputDecoration(
-                          hintText: 'Search make...',
-                          hintStyle: const TextStyle(color: Color(0xFF6B7280)),
+                          hintText: 'Search or enter make',
+                          hintStyle: const TextStyle(color: Color(0xFF777777)),
                           prefixIcon: const Icon(
                             Icons.search_rounded,
-                            color: Color(0xFF6B7280),
+                            color: Color(0xFF8A8A8A),
                           ),
                           filled: true,
-                          fillColor: const Color(0xFF1E212A),
+                          fillColor: const Color(0xFF202020),
                           contentPadding: const EdgeInsets.symmetric(
                             vertical: 12,
                           ),
@@ -292,15 +340,39 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                           ),
                         ),
                         onChanged: (val) => setModalState(() => query = val),
+                        onSubmitted: (value) {
+                          if (value.trim().isNotEmpty) {
+                            Navigator.of(ctx).pop(value.trim());
+                          }
+                        },
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Divider(color: Color(0xFF22252E)),
+                    const Divider(color: Color(0xFF262626)),
                     Expanded(
                       child: ListView.builder(
-                        itemCount: filtered.length,
+                        itemCount: filtered.length + (canUseCustom ? 1 : 0),
                         itemBuilder: (context, index) {
-                          final item = filtered[index];
+                          if (canUseCustom && index == 0) {
+                            return ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: Color(0xFFF3F3F1),
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  color: Colors.black,
+                                ),
+                              ),
+                              title: Text(
+                                'Use "${query.trim()}"',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onTap: () => Navigator.of(ctx).pop(query.trim()),
+                            );
+                          }
+                          final item = filtered[index - (canUseCustom ? 1 : 0)];
                           final isSel = item.make == _selectedMake;
                           return ListTile(
                             leading: Container(
@@ -308,7 +380,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                               height: 36,
                               decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: Color(0xFF1E212A),
+                                color: Color(0xFF1D1D1D),
                               ),
                               child: Icon(
                                 _isBike
@@ -323,7 +395,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                               style: TextStyle(
                                 color: isSel
                                     ? Colors.white
-                                    : const Color(0xFFD6DBE5),
+                                    : const Color(0xFFE8E8E6),
                                 fontWeight: isSel
                                     ? FontWeight.w700
                                     : FontWeight.w500,
@@ -354,6 +426,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
       setState(() {
         if (_selectedMake != picked) _modelController.clear();
         _selectedMake = picked;
+        _makeConfirmed = true;
       });
     }
   }
@@ -422,6 +495,7 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                         controller: customController,
                         autofocus: models.isEmpty,
                         textCapitalization: TextCapitalization.words,
+                        cursorColor: Colors.white,
                         style: const TextStyle(color: Colors.white),
                         decoration: InputDecoration(
                           hintText: 'Search or enter model',
@@ -548,11 +622,8 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                           height: 40,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color(0xFF14161C),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              width: 1,
-                            ),
+                            color: const Color(0xFF1D1D1D),
+                            border: Border.all(color: const Color(0xFF333333)),
                           ),
                           child: const Icon(
                             Icons.arrow_back_rounded,
@@ -571,14 +642,14 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                             value: widget.progress,
                             minHeight: 4,
                             color: Colors.white,
-                            backgroundColor: const Color(0xFF252832),
+                            backgroundColor: const Color(0xFF292929),
                           ),
                         ),
                       ),
                       const SizedBox(width: 14),
-                      const Text(
-                        '02 / 09',
-                        style: TextStyle(
+                      Text(
+                        widget.stepLabel,
+                        style: const TextStyle(
                           color: Color(0xFF9A9A9A),
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -633,8 +704,10 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                         const SizedBox(height: 10),
                         _buildSelectorPill(
                           label: 'Make',
-                          value: _selectedMake,
+                          value: _makeConfirmed ? _selectedMake : 'Select make',
                           onTap: _pickMake,
+                          hasValue: _makeConfirmed,
+                          confirmed: _makeConfirmed,
                         ),
                         const SizedBox(height: 10),
                         _buildSelectorPill(
@@ -644,12 +717,17 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                               : _modelController.text.trim(),
                           onTap: _pickModel,
                           hasValue: _modelController.text.trim().isNotEmpty,
+                          confirmed: _modelController.text.trim().isNotEmpty,
                         ),
                         const SizedBox(height: 10),
                         _buildSelectorPill(
                           label: 'Year',
-                          value: '$_selectedYear',
+                          value: _yearConfirmed
+                              ? '$_selectedYear'
+                              : 'Select year',
                           onTap: _pickYear,
+                          hasValue: _yearConfirmed,
+                          confirmed: _yearConfirmed,
                         ),
                         const SizedBox(height: 24),
                       ],
@@ -734,18 +812,15 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
             ),
           ),
           Positioned(
-            right: 14,
-            top: 24,
-            bottom: 14,
-            width: 220,
-            child: Image.asset(
-              _isBike
-                  ? 'assets/images/onboarding_vehicle_bike.png'
-                  : 'assets/images/onboarding_vehicle_car.png',
-              fit: BoxFit.contain,
-              alignment: Alignment.centerRight,
-              filterQuality: FilterQuality.high,
-              errorBuilder: (context, error, stackTrace) => const SizedBox(),
+            right: 8,
+            top: 16,
+            bottom: 8,
+            width: 230,
+            child: ReactiveVehiclePreview(
+              isCar: !_isBike,
+              makeDone: _makeConfirmed,
+              modelDone: _modelController.text.trim().isNotEmpty,
+              yearDone: _yearConfirmed,
             ),
           ),
           const Positioned.fill(
@@ -774,8 +849,10 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
                   child: Text(
-                    _selectedMake,
-                    key: ValueKey(_selectedMake),
+                    _makeConfirmed
+                        ? _selectedMake
+                        : (_isBike ? 'Your bike' : 'Your car'),
+                    key: ValueKey(_makeConfirmed ? _selectedMake : ''),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -788,9 +865,11 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  model.isNotEmpty
-                      ? '${_isBike ? 'Motorbike' : 'Car'} · $model · $_selectedYear'
-                      : (_isBike ? 'Motorbike' : 'Car'),
+                  [
+                    _isBike ? 'Motorbike' : 'Car',
+                    if (model.isNotEmpty) model,
+                    if (_yearConfirmed) '$_selectedYear',
+                  ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -811,18 +890,25 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
     required String label,
     required String value,
     required VoidCallback onTap,
+    required bool confirmed,
     bool hasValue = true,
   }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
         height: 56,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         decoration: BoxDecoration(
           color: const Color(0xFF151515),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFF303030), width: 1),
+          border: Border.all(
+            color: confirmed
+                ? const Color(0xFF4A4A4A)
+                : const Color(0xFF303030),
+            width: 1,
+          ),
         ),
         child: Row(
           children: [
@@ -841,11 +927,26 @@ class _AddVehicleScreenState extends ConsumerState<AddVehicleScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(width: 6),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: Color(0xFF9CA3AF),
-              size: 22,
+            const SizedBox(width: 8),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, anim) => ScaleTransition(
+                scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+                child: FadeTransition(opacity: anim, child: child),
+              ),
+              child: confirmed
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      key: ValueKey('done'),
+                      color: Colors.white,
+                      size: 20,
+                    )
+                  : const Icon(
+                      Icons.chevron_right_rounded,
+                      key: ValueKey('chevron'),
+                      color: Color(0xFF9CA3AF),
+                      size: 22,
+                    ),
             ),
           ],
         ),

@@ -1,0 +1,11 @@
+{
+  "@@locale": "ko",
+  "welcomeHeadline": "모든 드라이브를 의미 있게.",
+  "welcomeTaglineScore": "모든 주행에 점수를",
+  "welcomeTaglineLeaderboard": "우리나라 순위에 도전하세요",
+  "welcomeTaglineReplay": "모든 경로를 다시 보기",
+  "welcomeGetStarted": "시작하기",
+  "welcomeSignIn": "이미 계정이 있나요? 로그인",
+  "languageTitle": "언어",
+  "languageAutomatic": "자동"
+}

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/core/analytics/models/trip_analytics.dart';
+import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
 import 'package:trip_pulse_ai/core/notifications/auto_weekly_report_service.dart';
 import 'package:trip_pulse_ai/core/notifications/smart_notification_engine.dart';
 import 'package:trip_pulse_ai/core/scoring/driver_scoring_engine.dart';
@@ -28,7 +29,6 @@ import 'package:trip_pulse_ai/features/live_drive/domain/solo_destination_provid
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/leaderboard/score_submission_helper.dart';
-import 'package:trip_pulse_ai/services/review/app_review_service.dart';
 import 'package:trip_pulse_ai/ui/widgets/prominent_disclosure_dialog.dart';
 
 import 'components/drive_together_live_hud.dart';
@@ -39,6 +39,12 @@ import 'components/end_drive_control.dart';
 import 'components/live_map_controls.dart';
 import 'components/trip_complete_preview.dart';
 import 'components/trip_telemetry_bar.dart';
+
+/// Temporary raw-GPS diagnostic overlay for testing a live simulated/spoofed
+/// drive against a release build with no console access. Never on unless
+/// explicitly built with --dart-define=SHOW_GPS_DIAGNOSTICS=true — never
+/// true in a real release build.
+const bool _kShowGpsDiagnostics = bool.fromEnvironment('SHOW_GPS_DIAGNOSTICS');
 
 /// Master Canonical Live Drive Cockpit Screen for TripRank V2.
 ///
@@ -562,7 +568,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       _selfMarkerForLight = mapLook.isLight;
       _loadSelfMarkerImage(forLightMap: mapLook.isLight);
     }
-    return Scaffold(
+    final Widget scaffold = Scaffold(
       backgroundColor: Colors.black,
       body: SizedBox.expand(
         child: Stack(
@@ -854,7 +860,6 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                                   .read(autoWeeklyReportProvider.notifier)
                                   .checkForNewReport();
                               submitScoreAfterTrip(ref, trip);
-                              AppReviewService.onTripCompleted();
                               if (mounted && context.mounted) {
                                 context.pushReplacement(
                                   '/trip-recap/${trip.id}',
@@ -913,6 +918,78 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                 ),
               ),
           ],
+        ),
+      ),
+    );
+
+    if (!_kShowGpsDiagnostics) return scaffold;
+    return Stack(
+      children: [
+        scaffold,
+        _GpsDiagnosticsOverlay(
+          status: recording.status,
+          lastPoint: lastPoint,
+          routePointCount: recording.routePoints.length,
+          totalDistanceKm: recording.totalDistanceKm,
+          speedKmh: speedometer.currentSpeedKmh,
+        ),
+      ],
+    );
+  }
+}
+
+class _GpsDiagnosticsOverlay extends StatelessWidget {
+  final RecordingState status;
+  final GpsPoint? lastPoint;
+  final int routePointCount;
+  final double totalDistanceKm;
+  final double speedKmh;
+
+  const _GpsDiagnosticsOverlay({
+    required this.status,
+    required this.lastPoint,
+    required this.routePointCount,
+    required this.totalDistanceKm,
+    required this.speedKmh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = lastPoint;
+    final text = StringBuffer()
+      ..writeln(
+        'GPS-DIAG  now=${DateTime.now().toIso8601String().substring(11, 19)}',
+      )
+      ..writeln('status=${status.name}  routePts=$routePointCount')
+      ..writeln(
+        'distanceKm=${totalDistanceKm.toStringAsFixed(4)}  speedKmh=${speedKmh.toStringAsFixed(1)}',
+      );
+    if (p != null) {
+      text
+        ..writeln(
+          'lastPoint: lat=${p.latitude.toStringAsFixed(6)} lon=${p.longitude.toStringAsFixed(6)}',
+        )
+        ..writeln(
+          '  acc=${p.accuracy.toStringAsFixed(1)}m speed=${p.speedKmh.toStringAsFixed(1)}km/h',
+        )
+        ..write('  ts=${p.timestamp.toIso8601String().substring(11, 19)}');
+    } else {
+      text.write('lastPoint: NULL (no GPS point received yet)');
+    }
+    return Positioned(
+      top: 50,
+      left: 10,
+      right: 10,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        color: Colors.black.withValues(alpha: 0.85),
+        child: SelectableText(
+          text.toString(),
+          style: const TextStyle(
+            color: Colors.greenAccent,
+            fontSize: 11,
+            fontFamily: 'monospace',
+          ),
         ),
       ),
     );

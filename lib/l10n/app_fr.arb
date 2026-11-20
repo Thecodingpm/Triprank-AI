@@ -1,0 +1,11 @@
+{
+  "@@locale": "fr",
+  "welcomeHeadline": "Que chaque trajet compte.",
+  "welcomeTaglineScore": "Un score pour chaque trajet",
+  "welcomeTaglineLeaderboard": "Grimpez dans le classement de votre pays",
+  "welcomeTaglineReplay": "Revivez chaque itinéraire",
+  "welcomeGetStarted": "Commencer",
+  "welcomeSignIn": "Vous avez déjà un compte ? Se connecter",
+  "languageTitle": "Langue",
+  "languageAutomatic": "Automatique"
+}

@@ -160,8 +160,16 @@ class GpsQualityConfig {
   final double topSpeedMaxAccuracyMeters;
 
   // ── Smoothing (2-D Kalman) ─────────────────────────────────────────────────
-  /// Process noise — how much we trust the model vs measurements.
+  /// Process noise while there's no plausible-movement signal yet (parked or
+  /// ambiguous) — low, so GPS jitter gets smoothed out rather than tracked.
   final double kalmanProcessNoise;
+
+  /// Process noise once the raw platform speed plausibly indicates real
+  /// vehicle movement (>= stationaryLockExitSpeedKmh). Deliberately much
+  /// higher than [kalmanProcessNoise]: once movement is plausible, jitter
+  /// suppression is no longer the priority — tracking the true position
+  /// with minimal lag is, since lag directly undercounts distance.
+  final double kalmanMovingProcessNoise;
 
   /// Measurement noise — how much we distrust raw GPS positions.
   final double kalmanMeasurementNoise;
@@ -210,6 +218,7 @@ class GpsQualityConfig {
     this.topSpeedMinimumConfidence = 0.60,
     this.topSpeedMaxAccuracyMeters = 25.0,
     this.kalmanProcessNoise = 1.0,
+    this.kalmanMovingProcessNoise = 60.0,
     this.kalmanMeasurementNoise = 9.0,
     this.kalmanMaxGapSeconds = 15.0,
     this.displaySpeedEmaAlpha = 0.3,
@@ -262,6 +271,7 @@ class GpsQualityConfig {
           : topSpeedMinimumConfidence,
       topSpeedMaxAccuracyMeters: topSpeedMaxAccuracyMeters,
       kalmanProcessNoise: kalmanProcessNoise,
+      kalmanMovingProcessNoise: kalmanMovingProcessNoise,
       kalmanMeasurementNoise: kalmanMeasurementNoise,
       kalmanMaxGapSeconds: kalmanMaxGapSeconds,
       displaySpeedEmaAlpha: displaySpeedEmaAlpha,

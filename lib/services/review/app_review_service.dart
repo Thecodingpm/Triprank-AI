@@ -96,11 +96,6 @@ class AppReviewService {
       if (kDebugMode) debugPrint('AppReviewService.openStoreReview error: $e');
     }
   }
-
-  /// Backwards-compatible hook for driving dashboard
-  static Future<void> onTripCompleted({double? score}) async {
-    // Left for direct calls without context; context-aware callers use promptReviewIfEligible
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -157,25 +152,11 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      padding: EdgeInsets.fromLTRB(24, 20, 24, 24 + bottomInset),
       decoration: BoxDecoration(
         color: _kBgDark,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: _kBorderDark, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.7),
-            blurRadius: 40,
-            spreadRadius: 10,
-          ),
-          BoxShadow(
-            color: (_selectedRating >= 4 ? _kAmber : _kPurple).withValues(
-              alpha: 0.12,
-            ),
-            blurRadius: 30,
-            spreadRadius: 2,
-          ),
-        ],
+        border: Border.all(color: _kBorderDark, width: 1),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -189,7 +170,7 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
 
           if (_submittedFeedback)
             _buildThankYouView()
@@ -203,64 +184,49 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
   }
 
   // ── Positive / Standard View (4-5 Stars) ───────────────────────────────────
+  // Minimal layout: one icon, one headline, one line of copy, stars, one
+  // button, one dismiss link. No extra chrome for the common happy path.
   Widget _buildStandardReviewView(bool isGreatScore) {
     return Column(
       children: [
-        // Trophy / Star badge
-        Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: _kAmber.withValues(alpha: 0.12),
-            border: Border.all(
-              color: _kAmber.withValues(alpha: 0.4),
-              width: 1.5,
-            ),
-          ),
-          child: Icon(
-            isGreatScore ? Icons.emoji_events_rounded : Icons.star_rounded,
-            color: _kAmber,
-            size: 30,
-          ),
+        const SizedBox(height: 8),
+        Icon(
+          isGreatScore ? Icons.emoji_events_rounded : Icons.star_rounded,
+          color: _kAmber,
+          size: 30,
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
-        // Title
         Text(
-          isGreatScore ? 'INCREDIBLE DRIVE! 🏆' : 'ENJOYING TRIPRANK?',
+          isGreatScore ? 'Incredible drive!' : 'Enjoying TripRank?',
           style: const TextStyle(
             color: Colors.white,
             fontSize: 18,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 2,
+            fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 8),
 
-        // Subtitle
         Text(
           isGreatScore
-              ? 'You scored ${widget.tripScore!.toInt()}/100! Your 5-star review helps more drivers find TripRank.'
-              : 'Your review fuels our AI driving algorithms and keeps updates coming!',
+              ? 'You scored ${widget.tripScore!.toInt()}/100. A quick rating helps more drivers find the app.'
+              : 'A quick rating helps more drivers find the app.',
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.55),
+            color: Colors.white.withValues(alpha: 0.5),
             fontSize: 13,
-            height: 1.4,
+            height: 1.5,
           ),
         ),
-        const SizedBox(height: 20),
-
-        // Star selector
-        _buildStarRow(),
         const SizedBox(height: 24),
 
-        // Primary Button: Rate on Google Play
+        _buildStarRow(),
+        const SizedBox(height: 28),
+
         SizedBox(
           width: double.infinity,
           height: 52,
-          child: ElevatedButton.icon(
+          child: ElevatedButton(
             onPressed: () async {
               HapticFeedback.mediumImpact();
               Navigator.pop(context);
@@ -271,32 +237,25 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
               foregroundColor: Colors.black,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(26),
               ),
             ),
-            icon: const Icon(Icons.star_rounded, size: 20, color: Colors.black),
-            label: const Text(
-              'RATE ON GOOGLE PLAY',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.5,
-              ),
+            child: const Text(
+              'Leave a rating',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
 
-        // Dismiss button
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(
-            'MAYBE LATER',
+            'Not now',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.3),
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
+              color: Colors.white.withValues(alpha: 0.4),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
@@ -490,41 +449,33 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
 
   // ── Interactive Star Rating Row ───────────────────────────────────────────
   Widget _buildStarRow() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: _kCardDark,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _kBorderDark),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: List.generate(5, (index) {
-          final starNum = index + 1;
-          final isSelected = starNum <= _selectedRating;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(5, (index) {
+        final starNum = index + 1;
+        final isSelected = starNum <= _selectedRating;
 
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _selectedRating = starNum);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: AnimatedScale(
-                scale: isSelected ? 1.15 : 1.0,
-                duration: const Duration(milliseconds: 150),
-                child: Icon(
-                  isSelected ? Icons.star_rounded : Icons.star_outline_rounded,
-                  color: isSelected
-                      ? (_selectedRating >= 4 ? _kAmber : _kPurple)
-                      : Colors.white24,
-                  size: 32,
-                ),
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _selectedRating = starNum);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: AnimatedScale(
+              scale: isSelected ? 1.15 : 1.0,
+              duration: const Duration(milliseconds: 150),
+              child: Icon(
+                isSelected ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: isSelected
+                    ? (_selectedRating >= 4 ? _kAmber : _kPurple)
+                    : Colors.white24,
+                size: 32,
               ),
             ),
-          );
-        }),
-      ),
+          ),
+        );
+      }),
     );
   }
 }

@@ -116,9 +116,11 @@ void main() {
       await open(tester, access);
       access.update(RCStatus.free);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
       expect(find.byType(EnroadPaywallView), findsOneWidget);
       expect(find.text('Your dashboard'), findsNothing);
+      // The close button is replaced by a short countdown ring when the
+      // paywall first appears — wait it out before the icon exists to tap.
+      await tester.pump(const Duration(milliseconds: 5100));
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();

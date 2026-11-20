@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
@@ -17,17 +16,20 @@ import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/services/location_region/location_region_service.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
+import 'package:trip_pulse_ai/ui/onboarding/hero_welcome_page.dart';
+import 'package:trip_pulse_ai/ui/onboarding/vehicle_card.dart';
+import 'package:trip_pulse_ai/ui/onboarding/country_leaderboard_preview.dart';
 import 'package:trip_pulse_ai/ui/onboarding/sign_in_screen.dart';
-import 'package:trip_pulse_ai/ui/onboarding/sample_drive_preview.dart';
-import 'package:trip_pulse_ai/ui/onboarding/sample_route.dart';
+import 'package:trip_pulse_ai/ui/onboarding/trip_card_preview.dart';
+import 'package:trip_pulse_ai/ui/onboarding/profile_build_ring.dart';
+import 'package:trip_pulse_ai/ui/onboarding/celebration_reveal.dart';
+import 'package:trip_pulse_ai/ui/onboarding/score_reveal.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
 import 'package:trip_pulse_ai/ui/vehicle/add_vehicle_screen.dart';
 import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
-import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
-import 'package:trip_pulse_ai/core/tracking/auto_tracking_permissions.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key, this.startAtProfileSetup = false});
@@ -46,10 +48,14 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _step = 0;
+
+  /// The step number actually shown in the header. The vehicle-details
+  /// screen (pushed separately, outside _step) always displays as step 2,
+  /// so everything from Frequency onward is one ahead of its own _step.
+  int get _displayStep => _step >= 2 ? _step + 1 : _step;
   String? _ride;
   String _avatar = avatarIds.first;
   String? _customAvatarPath;
-  int? _focus;
   String? _frequency;
   int? _goal;
   final _name = TextEditingController();
@@ -62,7 +68,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _checklistActiveIndex = -1;
   Vehicle? _vehicle;
   bool _locationGranted = false;
-  bool _automaticTripsEnabled = false;
   String? _error;
   // Which provider's sign-in is currently in flight (null = none) — tracked
   // per-provider rather than one shared flag so tapping Google doesn't also
@@ -74,16 +79,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool? _nameAvailable;
   String? _nameFeedback;
   int _nameRequest = 0;
-  static const _focusTitles = [
-    'Track my trips',
-    'Improve my driving',
-    'Join local rankings',
-  ];
-  static const _focusDescriptions = [
-    'Keep your routes, distance and trip history together.',
-    'Explore driving scores and insights from your trips.',
-    'See your progress alongside drivers in your country.',
-  ];
   static const _goalTitles = [
     'Save on insurance',
     'Drive safer',
@@ -99,7 +94,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   static const _goalIcons = [
     Icons.savings_rounded,
     Icons.shield_rounded,
-    Icons.emoji_events_rounded,
+    // Leaderboard instead of a generic trophy — ties directly to the
+    // app's own ranking feature rather than reading as stock clipart.
+    Icons.leaderboard_rounded,
     Icons.route_rounded,
   ];
 
@@ -186,13 +183,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         }
       }
       _ride ??= prefs.getString('onboarding_vehicle_type');
-      _focus ??= prefs.getInt('onboarding_driving_focus');
       _frequency ??= prefs.getString('onboarding_driving_frequency');
       _goal ??= prefs.getInt('onboarding_goal');
-      _automaticTripsEnabled =
-          prefs.getBool(AutoDriveDetector.prefKeyAutoDetectDrives) ?? false;
       _linkedEmail = service.linkedEmail;
-      if (_focus != null && (_focus! < 0 || _focus! > 2)) _focus = null;
       if (_goal != null && (_goal! < 0 || _goal! > 3)) _goal = null;
     });
   }
@@ -218,14 +211,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             _name.text = name;
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✓ Profile connected with Google${email != null ? ' ($email)' : ''}',
-            ),
-            backgroundColor: const Color(0xFF2ECC71),
-          ),
-        );
       }
     } catch (e) {
       if (mounted) {
@@ -268,14 +253,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             _name.text = name;
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✓ Profile connected with Apple${email != null ? ' ($email)' : ''}',
-            ),
-            backgroundColor: const Color(0xFF2ECC71),
-          ),
-        );
       }
     } catch (e) {
       if (mounted) {
@@ -310,12 +287,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     if (linkedEmail != null && mounted) {
       setState(() => _linkedEmail = linkedEmail);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✓ Profile connected with email ($linkedEmail)'),
-          backgroundColor: const Color(0xFF2ECC71),
-        ),
-      );
     }
   }
 
@@ -334,6 +305,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (_step == 3 && !_countryManuallySet) {
       _refineCountryFromGps(requestPermission: true);
     }
+  }
+
+  void _goBackAStep() {
+    setState(() => _step--);
+  }
+
+  // No Continue button on the score-reveal step — the hold IS the action,
+  // so once it's done, finish onboarding on its own after enough of a
+  // pause to actually read the revealed score.
+  void _onScoreRevealed() {
+    Future.delayed(const Duration(milliseconds: 2600), () {
+      if (mounted && _step == 10 && !_busy) _finish();
+    });
   }
 
   // Continue button handler for steps with no real async work: a brief
@@ -414,9 +398,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _addVehicleDetails() async {
     final vehicleType = _ride;
     if (vehicleType == null) return;
+    // Always step 2: it comes right after "What do you drive most?" and
+    // right before whatever _step==2 turns out to be once we return.
     final vehicle = await AddVehicleScreen.push(
       context,
       vehicleType: vehicleType,
+      progress: 2 / 10,
+      stepLabel: '02 / 11',
     );
     if (!mounted || vehicle == null) return;
     _vehicle = vehicle;
@@ -466,17 +454,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<String?> _persistProfile() async {
+    final service = ref.read(userProfileServiceProvider);
+    // Sign in with Apple already supplied the user's identity, so never ask
+    // for a name again: use Apple's name if usable, else generate one.
+    if (service.isLinkedToApple) {
+      final seed = _name.text.trim().isNotEmpty
+          ? _name.text.trim()
+          : FirebaseAuth.instance.currentUser?.displayName;
+      _name.text = await service.resolveAutoDisplayName(seed);
+    }
     final name = _name.text.trim();
     final validation = UserProfileService.nameValidationError(name);
     if (validation != null) throw StateError(validation);
 
-    final service = ref.read(userProfileServiceProvider);
     await service.ensureAuthenticated();
     final previous = await service.getLocation();
     final prefs = await SharedPreferences.getInstance();
     await Future.wait([
       prefs.setString('onboarding_vehicle_type', _ride!),
-      prefs.setInt('onboarding_driving_focus', _focus!),
+      // "driving_focus" predates the goal step below replacing it as the
+      // single "why are you here" question — kept under its old key/param
+      // name so the backend schema and any already-synced profiles don't
+      // need a migration.
+      prefs.setInt('onboarding_driving_focus', _goal ?? 0),
       prefs.setString('onboarding_driving_frequency', _frequency!),
     ]);
 
@@ -507,7 +507,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       ),
       service.saveVehicleType(_ride!),
       service.saveOnboardingPreferences(
-        drivingFocus: _focus!,
+        drivingFocus: _goal ?? 0,
         drivingFrequency: _frequency!,
       ),
     ]);
@@ -520,7 +520,61 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _error = null;
     });
     try {
-      final status = await Permission.locationWhenInUse.request();
+      var status = await Permission.locationWhenInUse.status;
+      // iOS shows its system permission prompt exactly once per install —
+      // once denied, calling .request() again just silently returns denied
+      // with no dialog at all, which reads as "the button doesn't do
+      // anything". Detect that case and send them to Settings instead of
+      // retrying a request that can never succeed.
+      if (status.isPermanentlyDenied) {
+        if (mounted) setState(() => _busy = false);
+        if (!mounted) return;
+        final openSettings = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: const Color(0xFF141414),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: const BorderSide(color: Color(0xFF303030)),
+            ),
+            title: const Text(
+              'Location is off for TripRank',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: const Text(
+              'You turned this off earlier, so iOS won’t ask again here — open Settings to turn it back on.',
+              style: TextStyle(color: Color(0xFFC2C2C2), height: 1.5),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text(
+                  'Not now',
+                  style: TextStyle(color: Color(0xFFAAAAAA)),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+        if (openSettings == true) await openAppSettings();
+        final refreshed = await Permission.locationWhenInUse.status;
+        if (mounted) {
+          setState(() => _locationGranted = refreshed.isGranted);
+        }
+        return;
+      }
+      status = await Permission.locationWhenInUse.request();
       if (status.isGranted) {
         final location = await LocationRegionService().detectLocation();
         if (location != null) {
@@ -573,25 +627,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  Future<void> _enableAutomaticTrips() async {
-    setState(() => _busy = true);
-    final enabled = await requestAutomaticTripTrackingPermissions(
-      context,
-      requestNotifications: () =>
-          ref.read(notificationServiceProvider).requestPermission(),
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AutoDriveDetector.prefKeyAutoDetectDrives, enabled);
-    await ref.read(autoDriveDetectorProvider).setEnabled(enabled);
-    if (!mounted) return;
-    setState(() {
-      _automaticTripsEnabled = enabled;
-      _locationGranted = enabled || _locationGranted;
-      _busy = false;
-      _error = null;
-    });
-  }
-
   Future<void> _prepareSummary() async {
     if (_busy) return;
     setState(() {
@@ -612,11 +647,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (!mounted) return;
       final avatarUploadWarning = results[1] as String?;
       // Flip off the checklist screen and advance in the same frame, so
-      // the step-7 UI never has a chance to flash back up in between.
+      // the step-8 UI never has a chance to flash back up in between.
       setState(() {
         _busy = false;
         _buildingProfile = false;
-        _step = 8;
+        _step = 9;
       });
       if (avatarUploadWarning != null) {
         ScaffoldMessenger.of(
@@ -640,17 +675,36 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   // Deliberately uneven — real work doesn't take the same time for every
   // step, and matching that (instead of a uniform tick-tick-tick) is what
   // makes this read as actually doing something, not just animating.
+  // Lengthened from the original 1.5/1.1/1.9/1.0s — the whole sequence
+  // read as too quick to feel like real work was happening.
   static const _checklistSpinDurations = [
-    Duration(milliseconds: 1500),
-    Duration(milliseconds: 1100),
-    Duration(milliseconds: 1900),
-    Duration(milliseconds: 1000),
+    Duration(milliseconds: 2100),
+    Duration(milliseconds: 1600),
+    Duration(milliseconds: 2700),
+    Duration(milliseconds: 1400),
   ];
+  static const _profileBuildInitialPause = Duration(milliseconds: 900);
+  static const _profileBuildItemPause = Duration(milliseconds: 600);
+
+  // The ring's own fill timer is matched to this exact total — the sum of
+  // every delay _runProfileBuildAnimation actually awaits below (the
+  // initial pause, each item's spin, and each item's settle pause) — so it
+  // reaches 100% in step with the checklist finishing, instead of either
+  // one drifting from the other.
+  static final Duration _profileBuildTotalDuration = Duration(
+    milliseconds:
+        _profileBuildInitialPause.inMilliseconds +
+        _checklistSpinDurations.fold<int>(
+          0,
+          (sum, d) =>
+              sum + d.inMilliseconds + _profileBuildItemPause.inMilliseconds,
+        ),
+  );
 
   Future<void> _runProfileBuildAnimation(int itemCount) async {
     // A brief pause before the first tick, so the screen reads as "about to
     // start working" rather than ticking the instant it appears.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await Future<void>.delayed(_profileBuildInitialPause);
     for (var i = 0; i < itemCount; i++) {
       if (!mounted) return;
       // Spin for this item's own duration, then tick, then a short pause
@@ -663,8 +717,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
       if (!mounted) return;
       setState(() => _checklistDoneCount = i + 1);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(_profileBuildItemPause);
     }
+    HapticFeedback.mediumImpact();
   }
 
   /// Each row brightens in once its turn comes up: a small spinner shows
@@ -781,50 +836,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       ),
       ('Finalizing profile', 'Almost there.'),
     ];
+    final done = _checklistDoneCount >= items.length;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Column(
         children: [
-          SizedBox(
-            height: 320,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(
-                  'assets/images/onboarding_sports_car.jpg',
-                  fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.3),
-                  excludeFromSemantics: true,
-                ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0xCC000000),
-                        Colors.transparent,
-                        Colors.black,
-                      ],
-                      stops: [0, 0.45, 1],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           Expanded(
             child: SafeArea(
-              top: false,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const Text(
-                      'Building your profile',
+                    const SizedBox(height: 24),
+                    ProfileBuildRing(
+                      done: done,
+                      duration: _profileBuildTotalDuration,
+                    ),
+                    const SizedBox(height: 28),
+                    Text(
+                      done ? 'Your profile is ready' : 'Building your profile',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
@@ -899,17 +932,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onboarding_vehicle_type', _ride!);
-      await prefs.setInt('onboarding_driving_focus', _focus!);
+      await prefs.setInt('onboarding_driving_focus', _goal ?? 0);
       await prefs.setString('onboarding_driving_frequency', _frequency!);
       if (_goal != null) await prefs.setInt('onboarding_goal', _goal!);
       await ref.read(userProfileServiceProvider).saveVehicleType(_ride!);
       await ref
           .read(userProfileServiceProvider)
           .saveOnboardingPreferences(
-            drivingFocus: _focus!,
+            drivingFocus: _goal ?? 0,
             drivingFrequency: _frequency!,
           );
       await ref.read(userProfileServiceProvider).markSetupDone();
+      if (!mounted) return;
+      // Ask for notification permission here, unconditionally — this is the
+      // only onboarding step every user reaches, so it's what actually gets
+      // their device registered for push (friend requests, Drive Together
+      // invites/ready alerts, etc). A no-op if already granted/denied
+      // earlier (e.g. via the Auto-Detect Drives step).
+      try {
+        await ref.read(notificationServiceProvider).requestPermission();
+      } catch (_) {}
       if (!mounted) return;
       // Temporarily bypassed for development flow: Onboarding -> Dashboard
       final isPremium =
@@ -964,7 +1006,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   // Google Play free trial — no close button, back gesture
                   // does nothing. Closing only happens via a completed
                   // purchase/trial start (handled by the listeners above).
-                  allowDismiss: false,
+                  // Lets local test builds dismiss it (debug, or a
+                  // release/profile build compiled with
+                  // --dart-define=ALLOW_PAYWALL_TEST_DISMISS=true). Always
+                  // false in the real App Store/Play Store build.
+                  allowDismiss: kDebugMode || kPaywallTestDismissBuild,
                   onClose: () => Navigator.of(offerContext).pop(),
                 );
               },
@@ -994,17 +1040,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _chooseCountry() async {
+    // The source list also carries broader UN region groupings — "Africa",
+    // "Americas", even a literal "world" — alongside real countries, left
+    // over from whatever this list was originally built for. None of those
+    // are a real answer to "which country do I rank in", and none can ever
+    // have a flag, so they're filtered out here rather than shown as
+    // confusing, flag-less options.
+    final realCountries = onboardingCountries
+        .where((c) => flagEmojiForCode(c['code']) != null)
+        .toList();
     final result = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF121212),
+      backgroundColor: const Color(0xFF141414),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (context) {
         var query = '';
         return StatefulBuilder(
           builder: (context, update) {
             final trimmedQuery = query.trim().toLowerCase();
             final items =
-                onboardingCountries
+                realCountries
                     .where(
                       (c) => c['name']!.toLowerCase().contains(trimmedQuery),
                     )
@@ -1020,51 +1078,106 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             return SafeArea(
               child: SizedBox(
                 height: MediaQuery.sizeOf(context).height * .78,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    24,
-                    24,
-                    24 + MediaQuery.viewInsetsOf(context).bottom,
-                  ),
-                  child: Column(
-                    children: [
-                      const Text(
-                        'Your country',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                        ),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      const SizedBox(height: 16),
-                      TextSelectionTheme(
-                        data: const TextSelectionThemeData(
-                          cursorColor: Colors.white,
-                          selectionColor: Color(0x55FFFFFF),
-                          selectionHandleColor: Colors.white,
-                        ),
-                        child: TextField(
-                          cursorColor: Colors.white,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: _input('Search countries'),
-                          onChanged: (value) => update(() => query = value),
-                        ),
-                      ),
-                      Expanded(
-                        child: ListView.builder(
-                          itemCount: items.length,
-                          itemBuilder: (context, i) => ListTile(
-                            title: Text(
-                              items[i]['name']!,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                            onTap: () => Navigator.pop(context, items[i]),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Your country',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: TextField(
+                        autofocus: true,
+                        cursorColor: Colors.white,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Search countries',
+                          hintStyle: const TextStyle(color: Color(0xFF777777)),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: Color(0xFF8A8A8A),
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFF202020),
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 12,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        onChanged: (value) => update(() => query = value),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Divider(color: Color(0xFF262626)),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: items.length,
+                        itemBuilder: (context, i) {
+                          final flag = flagEmojiForCode(items[i]['code']);
+                          final isSel = items[i]['code'] == _countryCode;
+                          return ListTile(
+                            leading: Container(
+                              width: 36,
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFF1D1D1D),
+                              ),
+                              child: Text(
+                                flag!,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontFamilyFallback: flagFontFallback,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              items[i]['name']!,
+                              style: TextStyle(
+                                color: isSel
+                                    ? Colors.white
+                                    : const Color(0xFFE8E8E6),
+                                fontWeight: isSel
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            trailing: isSel
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    color: Colors.white,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, items[i]),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -1100,148 +1213,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       borderSide: const BorderSide(color: Colors.white, width: 2),
     ),
   );
-
-  Widget _vehicleTile({
-    required String title,
-    required String subtitle,
-    required bool isCar,
-  }) {
-    final selected = _ride == title;
-    return Semantics(
-      label: '$title. $subtitle',
-      selected: selected,
-      button: true,
-      child: AnimatedScale(
-        scale: selected ? 1.01 : 1.0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _ride = title);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOut,
-              height: 142,
-              padding: const EdgeInsets.fromLTRB(20, 18, 14, 16),
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xFFF3F3F1)
-                    : const Color(0xFF111111),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: selected
-                      ? const Color(0xFFF3F3F1)
-                      : const Color(0xFF303030),
-                ),
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.34),
-                          blurRadius: 30,
-                          offset: const Offset(0, 12),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          title,
-                          style: TextStyle(
-                            color: selected ? Colors.black : Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          subtitle,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: selected
-                                ? const Color(0xFF5E5E5E)
-                                : const Color(0xFF9B9B9B),
-                            fontSize: 13,
-                            height: 1.35,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 148,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: 18,
-                          bottom: 4,
-                          child: ExcludeSemantics(
-                            child: Image.asset(
-                              isCar
-                                  ? 'assets/images/onboarding_vehicle_car.png'
-                                  : 'assets/images/onboarding_vehicle_bike.png',
-                              fit: BoxFit.contain,
-                              alignment: Alignment.center,
-                              filterQuality: FilterQuality.high,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          top: 0,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: selected
-                                  ? Colors.black
-                                  : Colors.transparent,
-                              border: selected
-                                  ? null
-                                  : Border.all(color: const Color(0xFF5A5A5A)),
-                            ),
-                            child: AnimatedScale(
-                              duration: const Duration(milliseconds: 180),
-                              scale: selected ? 1 : 0,
-                              child: const Icon(
-                                Icons.check_rounded,
-                                color: Colors.white,
-                                size: 17,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _option(
     String title,
@@ -1359,6 +1330,194 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
   );
 
+  /// A single permission ask, shown as a tappable card — a checkmark once
+  /// granted, a chevron until then. Not a selectable list tile: there's
+  /// only one thing to do, so a radio-style choice row never fit it.
+  Widget _permissionCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool done,
+    required VoidCallback? onTap,
+  }) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: done ? const Color(0xFF1B1B1B) : const Color(0xFF111111),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: done
+                ? Colors.white.withValues(alpha: 0.3)
+                : const Color(0xFF303030),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: done ? 0.14 : 0.06),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: Colors.white, size: 22),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Color(0xFFAAAAAA),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              done ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
+              color: done ? Colors.white : const Color(0xFF666666),
+              size: 22,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// One row of the "What's your goal?" list — full-width, with a
+  /// checkmark circle that fills in solid once selected. Matches the
+  /// pattern real goal-selection screens use (a row list with a clear
+  /// check state), rather than a grid that squeezed title + description
+  /// into a cramped half-width card.
+  Widget _goalRow(int i) {
+    final selected = _goal == i;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _goal = i);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: selected
+                    ? const Color(0xFF1E1E1E)
+                    : const Color(0xFF111111),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: selected ? Colors.white : const Color(0xFF2E2E2E),
+                  width: selected ? 1.4 : 1,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: Colors.white.withValues(alpha: 0.06),
+                          blurRadius: 18,
+                          spreadRadius: -6,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(_goalIcons[i], color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _goalTitles[i],
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _goalDescriptions[i],
+                          style: const TextStyle(
+                            color: Color(0xFFAAAAAA),
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: selected ? Colors.white : Colors.transparent,
+                      border: Border.all(
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFF555555),
+                        width: 1.6,
+                      ),
+                    ),
+                    child: selected
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: Colors.black,
+                            size: 16,
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Cross-fades between screens (hero -> steps -> building-profile ->
@@ -1366,6 +1525,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     // currently showing.
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 420),
+      // Zero on purpose, not just short: any nonzero overlap meant the
+      // outgoing screen was still visible, even briefly, underneath the
+      // next one fading in. Usually unnoticeable with plain text, but very
+      // noticeable when the leaving screen has a bright white checkmark on
+      // it (the celebration screen) — a shorter-but-nonzero reverse
+      // duration cut it down but didn't remove it. The outgoing screen now
+      // disappears instantly the moment the switch happens; only the
+      // incoming one animates.
+      reverseDuration: Duration.zero,
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
       layoutBuilder: (currentChild, previousChildren) => Stack(
@@ -1381,7 +1549,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _buildStepContent(BuildContext context) {
     if (_step == 0) {
-      return _HeroWelcomePage(
+      return HeroWelcomePage(
         onGetStarted: _next,
         onSignInTap: () => Navigator.of(
           context,
@@ -1390,54 +1558,60 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     if (_buildingProfile) return _buildingProfileScreen(context);
     final unit = ref.watch(unitProvider);
-    final sampleDrive = sampleDriveForCountry(_countryCode);
     final titles = [
       '',
       'What do you drive most?',
-      'Your driver profile',
+      'How often do you drive?',
       'Where are you driving?',
-      'What brings you here?',
       'Save your account',
       'See every drive clearly.',
       'Ready to record.',
       'What’s your goal?',
+      'Your driver profile',
       '${_name.text.trim().isEmpty ? 'Driver' : _name.text.trim()}, you’re ready.',
+      'Your projected score',
     ];
     final descriptions = [
       '',
       'We’ll personalize your trips, scores, and dashboard for your vehicle.',
-      'Choose a name and image for your trips, rankings, and friends.',
+      'We’ll use this to compare your stats with similar drivers.',
       'For your country leaderboard and regional rankings.',
-      'Choose what matters most to you. You can explore every feature later.',
       'Back up your drives, rankings, and vehicle stats across all devices.',
-      'Your route and key stats, together in one view.',
+      'Distance, time, and speed — tracked for every drive.',
       'Location lets TripRank record your route, speed and distance.',
       'One more thing, so we can tailor your insights.',
+      'Choose a name and image for your trips, rankings, and friends.',
       'Your preferences are saved. Here’s where to begin.',
+      'Based on what you just told us.',
     ];
+    final appleManagedName = ref
+        .read(userProfileServiceProvider)
+        .isLinkedToApple;
     final enabled =
         !_busy &&
         switch (_step) {
           1 => _ride != null,
-          2 =>
-            UserProfileService.nameValidationError(_name.text) == null &&
-                !_checkingName &&
-                _nameAvailable != false,
+          2 => _frequency != null,
           3 => _country.isNotEmpty,
-          4 => _focus != null && _frequency != null,
-          8 => _goal != null,
+          7 => _goal != null,
+          8 =>
+            appleManagedName ||
+                (UserProfileService.nameValidationError(_name.text) == null &&
+                    !_checkingName &&
+                    _nameAvailable != false),
           _ => true,
         };
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && !_busy) setState(() => _step--);
+        if (!didPop && !_busy) _goBackAStep();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
           children: [
             const Positioned.fill(child: _OnboardingBackdrop()),
+            if (_step == 9) const Positioned.fill(child: EmbersLayer()),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1447,9 +1621,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Row(
                       children: [
                         IconButton(
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _step--),
+                          onPressed: _busy ? null : _goBackAStep,
                           icon: const Icon(
                             Icons.arrow_back_rounded,
                             color: Colors.white,
@@ -1460,7 +1632,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
-                              value: _step / 9,
+                              value: _displayStep / 10,
                               minHeight: 3,
                               color: Colors.white,
                               backgroundColor: const Color(0xFF292929),
@@ -1469,7 +1641,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                         const SizedBox(width: 16),
                         Text(
-                          '0$_step / 09',
+                          '${_displayStep.toString().padLeft(2, '0')} / 11',
                           style: const TextStyle(
                             color: Color(0xFFAAAAAA),
                             fontSize: 11,
@@ -1483,16 +1655,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const SizedBox(height: 28),
-                            Text(
-                              titles[_step],
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 28,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -1,
-                                height: 1.15,
+                            if (_step == 9)
+                              CelebrationHeadline(
+                                text: titles[_step],
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -1,
+                                  height: 1.15,
+                                ),
+                              )
+                            else
+                              Text(
+                                titles[_step],
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -1,
+                                  height: 1.15,
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 12),
                             Text(
                               descriptions[_step],
@@ -1503,249 +1687,95 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                             ),
                             const SizedBox(height: 28),
-                            if (_step == 1) ...[
-                              _vehicleTile(
-                                title: 'Car',
-                                subtitle: 'Personalize your everyday drives',
-                                isCar: true,
-                              ),
-                              const SizedBox(height: 14),
-                              _vehicleTile(
-                                title: 'Motorbike',
-                                subtitle: 'Track every ride on two wheels',
-                                isCar: false,
-                              ),
-                            ],
-                            if (_step == 4) ...[
-                              for (var i = 0; i < 3; i++)
-                                _option(
-                                  _focusTitles[i],
-                                  _focusDescriptions[i],
-                                  [
-                                    Icons.route_rounded,
-                                    Icons.insights_rounded,
-                                    Icons.leaderboard_rounded,
-                                  ][i],
-                                  _focus == i,
-                                  () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _focus = i);
-                                  },
-                                ),
-                              const SizedBox(height: 12),
-                              const Padding(
-                                padding: EdgeInsets.only(top: 12, bottom: 12),
-                                child: Text(
-                                  'HOW OFTEN DO YOU DRIVE?',
-                                  style: TextStyle(
-                                    color: Color(0xFF858585),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 1.4,
-                                  ),
-                                ),
-                              ),
+                            if (_step == 1)
                               Row(
                                 children: [
-                                  for (final frequency in const [
-                                    'Daily',
-                                    'Weekly',
-                                    'Occasionally',
-                                  ]) ...[
+                                  for (final (i, (title, subtitle, isCar))
+                                      in const [
+                                        (
+                                          'Car',
+                                          'Personalize your everyday drives',
+                                          true,
+                                        ),
+                                        (
+                                          'Motorbike',
+                                          'Track every ride on two wheels',
+                                          false,
+                                        ),
+                                      ].indexed) ...[
+                                    if (i > 0) const SizedBox(width: 12),
                                     Expanded(
-                                      child: _frequencyChip(
-                                        frequency,
-                                        _frequency == frequency,
+                                      child: VehicleCard(
+                                        title: title,
+                                        subtitle: subtitle,
+                                        isCar: isCar,
+                                        selected: _ride == title,
+                                        onTap: () =>
+                                            setState(() => _ride = title),
                                       ),
                                     ),
-                                    if (frequency != 'Occasionally')
-                                      const SizedBox(width: 8),
                                   ],
                                 ],
                               ),
-                              const SizedBox(height: 8),
-                            ],
-                            if (_step == 2) ...[
-                              Center(
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 2,
-                                        ),
-                                      ),
-                                      child: ClipOval(
-                                        child: _customAvatarPath != null
-                                            ? Image.file(
-                                                File(_customAvatarPath!),
-                                                width: 88,
-                                                height: 88,
-                                                fit: BoxFit.cover,
-                                              )
-                                            : AvatarImage(
-                                                avatarId: _avatar,
-                                                size: 88,
-                                              ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      right: -6,
-                                      bottom: -2,
-                                      child: Semantics(
-                                        button: true,
-                                        label: 'Add your own profile image',
-                                        child: InkWell(
-                                          onTap: _busy
-                                              ? null
-                                              : _pickCustomAvatar,
-                                          customBorder: const CircleBorder(),
-                                          child: Container(
-                                            width: 34,
-                                            height: 34,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Colors.white,
-                                              border: Border.all(
-                                                color: Colors.black,
-                                                width: 3,
-                                              ),
-                                            ),
-                                            child: const Icon(
-                                              Icons.add_a_photo_rounded,
-                                              color: Colors.black,
-                                              size: 16,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Center(
-                                child: TextButton(
-                                  onPressed: _busy ? null : _pickCustomAvatar,
-                                  child: Text(
-                                    _customAvatarPath == null
-                                        ? 'Add your own image'
-                                        : 'Change image',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            if (_step == 1) ...[
                               const SizedBox(height: 20),
-                              SizedBox(
-                                height: 64,
-                                child: ListView.separated(
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: avatarIds.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(width: 12),
-                                  itemBuilder: (context, i) => Semantics(
-                                    label: 'Avatar ${i + 1}',
-                                    selected: _avatar == avatarIds[i],
-                                    button: true,
-                                    child: InkWell(
-                                      onTap: () => setState(() {
-                                        _customAvatarPath = null;
-                                        _avatar = avatarIds[i];
-                                      }),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: _avatar == avatarIds[i]
-                                                ? Colors.white
-                                                : Colors.transparent,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        child: AvatarImage(
-                                          avatarId: avatarIds[i],
-                                          size: 48,
-                                        ),
-                                      ),
+                              const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.tune_rounded,
+                                    size: 14,
+                                    color: Color(0xFF6E6E6E),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'You can add more vehicles later',
+                                    style: TextStyle(
+                                      color: Color(0xFF8A8A8A),
+                                      fontSize: 13,
                                     ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              TextSelectionTheme(
-                                data: const TextSelectionThemeData(
-                                  cursorColor: Colors.white,
-                                  selectionColor: Color(0x55FFFFFF),
-                                  selectionHandleColor: Colors.white,
-                                ),
-                                child: TextField(
-                                  cursorColor: Colors.white,
-                                  controller: _name,
-                                  maxLength: 20,
-                                  textCapitalization: TextCapitalization.words,
-                                  style: const TextStyle(color: Colors.white),
-                                  decoration: _input('Enter your name')
-                                      .copyWith(
-                                        suffixIcon: _checkingName
-                                            ? const Padding(
-                                                padding: EdgeInsets.all(18),
-                                                child: SizedBox.square(
-                                                  dimension: 18,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        color: Color(
-                                                          0xFF9A9A9A,
-                                                        ),
-                                                      ),
-                                                ),
-                                              )
-                                            : _nameAvailable == true
-                                            ? const Icon(
-                                                Icons.check_circle_rounded,
-                                                color: Color(0xFF45C777),
-                                                size: 22,
-                                              )
-                                            : _nameFeedback != null
-                                            ? const Icon(
-                                                Icons.error_rounded,
-                                                color: Color(0xFFFF6868),
-                                                size: 22,
-                                              )
-                                            : null,
-                                        helperText: _checkingName
-                                            ? 'Checking availability…'
-                                            : (_nameFeedback ??
-                                                  '4–20 characters'),
-                                        helperMaxLines: 2,
-                                        helperStyle: TextStyle(
-                                          color: _checkingName
-                                              ? const Color(0xFF9A9A9A)
-                                              : _nameAvailable == true
-                                              ? const Color(0xFF45C777)
-                                              : _nameFeedback != null
-                                              ? const Color(0xFFFF6868)
-                                              : const Color(0xFFB4B4B4),
-                                          fontSize: 12,
-                                          fontWeight:
-                                              _nameAvailable != null ||
-                                                  _nameFeedback != null
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                        ),
-                                      ),
-                                  onChanged: _nameChanged,
-                                ),
+                                ],
                               ),
                             ],
+                            // How often someone drives, split out onto its
+                            // own screen so it reads as a real question
+                            // rather than an addendum to "what's your goal"
+                            // — and so its payoff (the projected score
+                            // range) has a single clear question to point to.
+                            if (_step == 2) ...[
+                              _option(
+                                'Daily',
+                                'Most days, like a commute or regular errands.',
+                                Icons.today_rounded,
+                                _frequency == 'Daily',
+                                () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _frequency = 'Daily');
+                                },
+                              ),
+                              _option(
+                                'Weekly',
+                                'A few times a week.',
+                                Icons.date_range_rounded,
+                                _frequency == 'Weekly',
+                                () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _frequency = 'Weekly');
+                                },
+                              ),
+                              _option(
+                                'Occasionally',
+                                'Less often — road trips, visits, or as needed.',
+                                Icons.event_available_rounded,
+                                _frequency == 'Occasionally',
+                                () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _frequency = 'Occasionally');
+                                },
+                              ),
+                            ],
+
                             if (_step == 3) ...[
                               Semantics(
                                 button: true,
@@ -1778,13 +1808,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                                 color: const Color(0xFF333333),
                                               ),
                                             ),
-                                            child: Icon(
-                                              _country.isEmpty
-                                                  ? Icons.public_rounded
-                                                  : Icons.flag_rounded,
-                                              color: Colors.white,
-                                              size: 24,
-                                            ),
+                                            child: () {
+                                              final flag = flagEmojiForCode(
+                                                _countryCode,
+                                              );
+                                              return flag != null
+                                                  ? Text(
+                                                      flag,
+                                                      style: const TextStyle(
+                                                        fontSize: 24,
+                                                        fontFamilyFallback:
+                                                            flagFontFallback,
+                                                      ),
+                                                    )
+                                                  : const Icon(
+                                                      Icons.public_rounded,
+                                                      color: Colors.white,
+                                                      size: 24,
+                                                    );
+                                            }(),
                                           ),
                                           const SizedBox(width: 16),
                                           Expanded(
@@ -1836,8 +1878,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   height: 1.5,
                                 ),
                               ),
+                              const SizedBox(height: 20),
+                              CountryLeaderboardPreview(
+                                country: _country,
+                                countryCode: _countryCode,
+                              ),
                             ],
-                            if (_step == 5) ...[
+                            if (_step == 4) ...[
                               if (_linkedEmail != null) ...[
                                 Container(
                                   width: double.infinity,
@@ -2064,86 +2111,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ],
                             ],
-                            // Keep the map mounted and loading before the route step.
-                            // Back navigation and unit changes reuse its tiles/camera.
-                            Visibility(
-                              key: const ValueKey('onboarding-route-preview'),
-                              visible: _step == 6,
-                              maintainState: true,
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF141414),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: const Color(0xFF2C2C2C),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    SampleDrivePreview(
-                                      active: _step == 6,
-                                      height: 218,
-                                      showCaption: false,
-                                      countryCode: _countryCode,
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        8,
-                                        18,
-                                        8,
-                                        10,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: _stat(
-                                              'DISTANCE',
-                                              unit.formatDistance(
-                                                sampleDrive.distanceKm,
-                                              ),
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: _stat(
-                                              'TIME',
-                                              '${sampleDrive.durationMinutes} min',
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: _stat(
-                                              'AVG SPEED',
-                                              unit.formatSpeed(
-                                                sampleDrive.averageSpeedKmh,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                      child: Divider(
-                                        color: Color(0xFF262626),
-                                        height: 1,
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        8,
-                                        16,
-                                        8,
-                                        8,
-                                      ),
-                                      child: _unitSelector(unit.system),
-                                    ),
-                                  ],
-                                ),
+                            // No score here (that's "Your projected score",
+                            // a dedicated step later, personalised from the
+                            // user's own answers — this screen would only
+                            // undercut that moment) and no invented factors
+                            // like "smooth braking" that don't correspond
+                            // to anything the user has done yet. Just the
+                            // one thing onboarding doesn't show anywhere
+                            // else: what a finished drive's numbers look
+                            // like, with the Miles/Kilometres choice living
+                            // inside this same card so picking one visibly
+                            // changes the numbers right there, instead of
+                            // floating disconnected underneath.
+                            if (_step == 5) ...[
+                              TripCardPreview(
+                                active: _step == 5,
+                                countryCode: _countryCode,
                               ),
-                            ),
-                            if (_step == 6) ...[
                               const SizedBox(height: 14),
                               const Center(
                                 child: Text(
@@ -2155,46 +2139,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ],
-                            if (_step == 7) ...[
-                              const Center(
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 24),
-                                  child: Icon(
-                                    Icons.my_location_rounded,
-                                    color: Colors.white,
-                                    size: 72,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              _option(
-                                _locationGranted
+                            if (_step == 6) ...[
+                              const SizedBox(height: 20),
+                              _permissionCard(
+                                icon: Icons.location_on_rounded,
+                                title: _locationGranted
                                     ? 'Location enabled'
                                     : 'Enable location',
-                                'Used for trip recording. You can explore without it.',
-                                Icons.location_on_rounded,
-                                _locationGranted,
-                                () {
-                                  if (!_busy && !_locationGranted) {
-                                    _requestLocation();
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 12),
-                              _option(
-                                _automaticTripsEnabled
-                                    ? 'Automatic trips enabled'
-                                    : 'Enable automatic trips',
-                                _automaticTripsEnabled
-                                    ? 'TripRank can detect drives in the background and notify you when recording starts and ends.'
-                                    : 'Optional. Requires background location and motion access.',
-                                Icons.auto_awesome_motion_rounded,
-                                _automaticTripsEnabled,
-                                () {
-                                  if (!_busy && !_automaticTripsEnabled) {
-                                    _enableAutomaticTrips();
-                                  }
-                                },
+                                subtitle:
+                                    'Used for trip recording. You can explore without it.',
+                                done: _locationGranted,
+                                onTap: _locationGranted || _busy
+                                    ? null
+                                    : _requestLocation,
                               ),
                               const SizedBox(height: 20),
                               const Text(
@@ -2206,20 +2163,215 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                             ],
-                            if (_step == 8) ...[
+                            // A full-width row list, not a grid — cramming
+                            // title + description into a half-width card
+                            // forced awkward text wrapping. Real goal-select
+                            // screens (checked a handful for reference)
+                            // consistently use full-width rows with a
+                            // checkmark, not a grid of squares.
+                            if (_step == 7)
                               for (var i = 0; i < _goalTitles.length; i++)
-                                _option(
-                                  _goalTitles[i],
-                                  _goalDescriptions[i],
-                                  _goalIcons[i],
-                                  _goal == i,
-                                  () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _goal = i);
-                                  },
+                                _goalRow(i),
+                            if (_step == 8) ...[
+                              Center(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: ClipOval(
+                                        child: _customAvatarPath != null
+                                            ? Image.file(
+                                                File(_customAvatarPath!),
+                                                width: 88,
+                                                height: 88,
+                                                fit: BoxFit.cover,
+                                              )
+                                            : AvatarImage(
+                                                avatarId: _avatar,
+                                                size: 88,
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: -6,
+                                      bottom: -2,
+                                      child: Semantics(
+                                        button: true,
+                                        label: 'Add your own profile image',
+                                        child: InkWell(
+                                          onTap: _busy
+                                              ? null
+                                              : _pickCustomAvatar,
+                                          customBorder: const CircleBorder(),
+                                          child: Container(
+                                            width: 34,
+                                            height: 34,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: Colors.white,
+                                              border: Border.all(
+                                                color: Colors.black,
+                                                width: 3,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.add_a_photo_rounded,
+                                              color: Colors.black,
+                                              size: 16,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Center(
+                                child: TextButton(
+                                  onPressed: _busy ? null : _pickCustomAvatar,
+                                  child: Text(
+                                    _customAvatarPath == null
+                                        ? 'Add your own image'
+                                        : 'Change image',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              SizedBox(
+                                height: 64,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: avatarIds.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 12),
+                                  itemBuilder: (context, i) => Semantics(
+                                    label: 'Avatar ${i + 1}',
+                                    selected: _avatar == avatarIds[i],
+                                    button: true,
+                                    child: InkWell(
+                                      onTap: () => setState(() {
+                                        _customAvatarPath = null;
+                                        _avatar = avatarIds[i];
+                                      }),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: _avatar == avatarIds[i]
+                                                ? Colors.white
+                                                : Colors.transparent,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        child: AvatarImage(
+                                          avatarId: avatarIds[i],
+                                          size: 48,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              if (appleManagedName)
+                                const Center(
+                                  child: Text(
+                                    'Signed in with Apple. We’ll use your Apple details — you can change your display name later in Profile.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Color(0xFFB4B4B4),
+                                      fontSize: 13,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                )
+                              else
+                                TextSelectionTheme(
+                                  data: const TextSelectionThemeData(
+                                    cursorColor: Colors.white,
+                                    selectionColor: Color(0x55FFFFFF),
+                                    selectionHandleColor: Colors.white,
+                                  ),
+                                  child: TextField(
+                                    cursorColor: Colors.white,
+                                    controller: _name,
+                                    maxLength: 20,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: _input('Enter your name')
+                                        .copyWith(
+                                          suffixIcon: _checkingName
+                                              ? const Padding(
+                                                  padding: EdgeInsets.all(18),
+                                                  child: SizedBox.square(
+                                                    dimension: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: Color(
+                                                            0xFF9A9A9A,
+                                                          ),
+                                                        ),
+                                                  ),
+                                                )
+                                              : _nameAvailable == true
+                                              ? const Icon(
+                                                  Icons.check_circle_rounded,
+                                                  color: Color(0xFF45C777),
+                                                  size: 22,
+                                                )
+                                              : _nameFeedback != null
+                                              ? const Icon(
+                                                  Icons.error_rounded,
+                                                  color: Color(0xFFFF6868),
+                                                  size: 22,
+                                                )
+                                              : null,
+                                          helperText: _checkingName
+                                              ? 'Checking availability…'
+                                              : (_nameFeedback ??
+                                                    '4–20 characters'),
+                                          helperMaxLines: 2,
+                                          helperStyle: TextStyle(
+                                            color: _checkingName
+                                                ? const Color(0xFF9A9A9A)
+                                                : _nameAvailable == true
+                                                ? const Color(0xFF45C777)
+                                                : _nameFeedback != null
+                                                ? const Color(0xFFFF6868)
+                                                : const Color(0xFFB4B4B4),
+                                            fontSize: 12,
+                                            fontWeight:
+                                                _nameAvailable != null ||
+                                                    _nameFeedback != null
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                    onChanged: _nameChanged,
+                                  ),
                                 ),
                             ],
                             if (_step == 9) ...[
+                              const Center(
+                                child: PopInIcon(icon: Icons.check_rounded),
+                              ),
+                              const SizedBox(height: 20),
                               Container(
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(24),
@@ -2289,7 +2441,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     ),
                                     const SizedBox(height: 12),
                                     Text(
-                                      _focusTitles[_focus ?? 0],
+                                      _goalTitles[_goal ?? 0],
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 22,
@@ -2298,7 +2450,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     ),
                                     const SizedBox(height: 12),
                                     Text(
-                                      _focusDescriptions[_focus ?? 0],
+                                      _goalDescriptions[_goal ?? 0],
                                       style: const TextStyle(
                                         color: Colors.white70,
                                         fontSize: 15,
@@ -2331,16 +2483,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                     ),
                                     _summaryDetail('Rankings', _country),
                                     _summaryDetail(
-                                      'Trip detection',
-                                      _automaticTripsEnabled
-                                          ? 'Automatic'
-                                          : 'Manual',
+                                      'Location',
+                                      _locationGranted ? 'Enabled' : 'Not set',
                                     ),
-                                    if (_goal != null)
-                                      _summaryDetail(
-                                        'Your goal',
-                                        _goalTitles[_goal!],
-                                      ),
                                   ],
                                 ),
                               ),
@@ -2381,330 +2526,103 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                       ),
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _step == 5 && _linkedEmail == null
-                              ? const Color(0xFF222222)
-                              : Colors.white,
-                          foregroundColor: _step == 5 && _linkedEmail == null
-                              ? Colors.white
-                              : Colors.black,
-                          disabledBackgroundColor: const Color(0xFF292929),
-                          disabledForegroundColor: const Color(0xFF969696),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            side: _step == 5 && _linkedEmail == null
-                                ? const BorderSide(color: Color(0xFF333333))
-                                : BorderSide.none,
+                    if (_step == 10)
+                      Builder(
+                        builder: (context) {
+                          final (low, high) = _projectedScoreBounds();
+                          return Center(
+                            child: ScoreRevealCard(
+                              low: low,
+                              high: high,
+                              description:
+                                  '${_vehicle?.shortName ?? _ride ?? 'Drivers'} who drive ${(_frequency ?? 'often').toLowerCase()} typically land in this range within two weeks of tracking.',
+                              onRevealed: _onScoreRevealed,
+                            ),
+                          );
+                        },
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _step == 4 && _linkedEmail == null
+                                ? const Color(0xFF222222)
+                                : Colors.white,
+                            foregroundColor: _step == 4 && _linkedEmail == null
+                                ? Colors.white
+                                : Colors.black,
+                            disabledBackgroundColor: const Color(0xFF292929),
+                            disabledForegroundColor: const Color(0xFF969696),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side: _step == 4 && _linkedEmail == null
+                                  ? const BorderSide(color: Color(0xFF333333))
+                                  : BorderSide.none,
+                            ),
                           ),
+                          onPressed: enabled
+                              ? (_step == 8
+                                    ? _prepareSummary
+                                    : _step == 1
+                                    ? _addVehicleDetails
+                                    : _advance)
+                              : null,
+                          child: _busy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  _step == 6
+                                      ? (_locationGranted
+                                            ? 'Continue'
+                                            : 'Explore without location')
+                                      : _step == 4 && _linkedEmail == null
+                                      ? 'Skip for now'
+                                      : _step == 1 && _ride != null
+                                      ? 'Continue with $_ride'
+                                      : 'Continue',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                         ),
-                        onPressed: enabled
-                            ? (_step == 9
-                                  ? _finish
-                                  : _step == 7
-                                  ? _prepareSummary
-                                  : _step == 1
-                                  ? _addVehicleDetails
-                                  : _advance)
-                            : null,
-                        child: _busy
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Text(
-                                _step == 9
-                                    ? 'Continue'
-                                    : _step == 7
-                                    ? (_locationGranted
-                                          ? 'Continue'
-                                          : 'Explore without location')
-                                    : _step == 5 && _linkedEmail == null
-                                    ? 'Skip for now'
-                                    : _step == 1 && _ride != null
-                                    ? 'Continue with $_ride'
-                                    : 'Continue',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
                       ),
-                    ),
                     const SizedBox(height: 16),
                   ],
                 ),
               ),
             ),
+            // The "you're ready" screen's reveal — the screen appears out
+            // of a flash instead of just fading in, on top of everything
+            // else, once, as this step first appears.
+            if (_step == 9) const Positioned.fill(child: FlashOverlay()),
           ],
         ),
       ),
     );
   }
 
-  Widget _frequencyChip(String label, bool selected) => Semantics(
-    button: true,
-    selected: selected,
-    label: label,
-    child: InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        setState(() => _frequency = label);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        height: 52,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? Colors.white : const Color(0xCC151515),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? Colors.white : const Color(0xFF303030),
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.fade,
-          style: TextStyle(
-            color: selected ? Colors.black : const Color(0xFFC5C5C5),
-            fontSize: label == 'Occasionally' ? 11 : 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _unitSelector(UnitSystem selected) => Container(
-    height: 46,
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      color: const Color(0xFF151515),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xFF303030)),
-    ),
-    child: Row(
-      children: [
-        for (final option in UnitSystem.values)
-          Expanded(
-            child: Semantics(
-              selected: selected == option,
-              button: true,
-              child: InkWell(
-                onTap: () => ref.read(unitProvider.notifier).setUnit(option),
-                borderRadius: BorderRadius.circular(13),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected == option
-                        ? Colors.white
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Text(
-                    option == UnitSystem.metric ? 'Kilometres' : 'Miles',
-                    style: TextStyle(
-                      color: selected == option ? Colors.black : Colors.white70,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
-
-  Widget _stat(String label, String value) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xFF969696),
-          fontSize: 10,
-          letterSpacing: 1,
-        ),
-      ),
-      const SizedBox(height: 8),
-      Text(
-        value,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 18,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    ],
-  );
-}
-
-// ─── Hero Welcome Page (Ultra-Clean Minimalist Gray & White) ─────────────────
-class _HeroWelcomePage extends StatefulWidget {
-  final VoidCallback onGetStarted;
-  final VoidCallback onSignInTap;
-
-  const _HeroWelcomePage({
-    required this.onGetStarted,
-    required this.onSignInTap,
-  });
-
-  @override
-  State<_HeroWelcomePage> createState() => _HeroWelcomePageState();
-}
-
-class _HeroWelcomePageState extends State<_HeroWelcomePage> {
-  Future<void> _openLegal(String url) async {
-    try {
-      final uri = Uri.parse(url);
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+  // Illustrative only — not a predictive model. Nudges a base range using
+  // what the user already told us in steps 1 and 4, so onboarding's payoff
+  // screen feels personalized without collecting anything new.
+  (int, int) _projectedScoreBounds() {
+    final base = _ride == 'Motorbike' ? 70 : 68;
+    final bonus = switch (_frequency) {
+      'Daily' => 14,
+      'Weekly' => 9,
+      _ => 5,
+    };
+    final high = (base + bonus).clamp(0, 100);
+    return (base, high);
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    body: Stack(
-      fit: StackFit.expand,
-      children: [
-        const Image(
-          image: AssetImage('assets/images/triprank_hero_welcome.jpg'),
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          excludeFromSemantics: true,
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0x33000000),
-                Colors.transparent,
-                Color(0x22000000),
-                Color(0xEE000000),
-              ],
-              stops: [0, 0.35, 0.68, 1],
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Semantics(
-                  label: 'TripRank',
-                  child: const Image(
-                    image: AssetImage('assets/icons/app_icon_glyph.png'),
-                    width: 40,
-                    height: 40,
-                    excludeFromSemantics: true,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                const Text(
-                  'Make every\ndrive count.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 36,
-                    height: 1.1,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -1,
-                  ),
-                ),
-                const Spacer(),
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      widget.onGetStarted();
-                    },
-                    child: const Text(
-                      'Get Started',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Center(
-                  child: TextButton(
-                    onPressed: widget.onSignInTap,
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white70,
-                      minimumSize: const Size(44, 44),
-                    ),
-                    child: const Text(
-                      'Already have an account? Sign in',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: () => _openLegal(
-                          'https://thecodingpm.github.io/privacy-policy/TripRankTerms.html',
-                        ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white60,
-                        ),
-                        child: const Text(
-                          'Terms',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
-                      const Text('·', style: TextStyle(color: Colors.white54)),
-                      TextButton(
-                        onPressed: () => _openLegal(
-                          'https://thecodingpm.github.io/privacy-policy/TripRank.html',
-                        ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white60,
-                        ),
-                        child: const Text(
-                          'Privacy',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _OnboardingBackdrop extends StatelessWidget {
@@ -2862,6 +2780,7 @@ class _OnboardingEmailLinkSheetState
             controller: _emailController,
             enabled: !_isLoading,
             keyboardType: TextInputType.emailAddress,
+            cursorColor: Colors.white,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: InputDecoration(
               hintText: 'Enter your email',
@@ -2888,6 +2807,7 @@ class _OnboardingEmailLinkSheetState
             controller: _passwordController,
             enabled: !_isLoading,
             obscureText: true,
+            cursorColor: Colors.white,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: InputDecoration(
               hintText: 'Password (min 6 characters)',

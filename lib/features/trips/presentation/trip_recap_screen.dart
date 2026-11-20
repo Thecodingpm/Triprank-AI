@@ -11,6 +11,8 @@ import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
+import 'package:trip_pulse_ai/services/review/app_review_service.dart';
+import 'package:trip_pulse_ai/services/automatic_trips/automatic_trips_prompt.dart';
 
 import 'widgets/trip_share_sheet.dart';
 import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
@@ -33,6 +35,7 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
   bool _isRouteLoading = false;
   String? _errorMessage;
   ITripMapController? _mapController;
+  bool _reviewPrompted = false;
 
   @override
   void initState() {
@@ -46,6 +49,7 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       _isLoading = false;
       if (mounted) setState(() {});
       if (_trip!.route.isEmpty) _fetchRouteLazily();
+      _maybePromptReview();
       return;
     }
     try {
@@ -59,6 +63,7 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         if (fetched == null) _errorMessage = 'Trip not found';
       });
       if (fetched != null && fetched.route.isEmpty) _fetchRouteLazily();
+      _maybePromptReview();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -84,6 +89,27 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
     } catch (_) {
       if (mounted) setState(() => _isRouteLoading = false);
     }
+  }
+
+  void _maybePromptReview() {
+    if (_reviewPrompted || _trip == null) return;
+    _reviewPrompted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      // Automatic trip detection is offered once, right after the user's
+      // first trip — the moment they've just felt the friction of starting
+      // it by hand. Skip the review ask this visit if that sheet showed,
+      // so the two never stack on top of each other.
+      final showedAutoTripsPrompt = await AutomaticTripsPrompt.maybeShow(
+        context,
+        ref,
+      );
+      if (showedAutoTripsPrompt || !mounted) return;
+      AppReviewService.promptReviewIfEligible(
+        context,
+        tripScore: _trip?.analytics?.overallScore,
+      );
+    });
   }
 
   void _onMapReady(ITripMapController controller) {

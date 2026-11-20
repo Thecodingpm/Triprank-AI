@@ -48,15 +48,27 @@ void main() {
 
     test('3. Destination coordinates validate', () {
       expect(DriveTogetherDestination.isValidCoordinate(0.0, 0.0), isTrue);
-      expect(DriveTogetherDestination.isValidCoordinate(31.5204, 74.3587), isTrue);
+      expect(
+        DriveTogetherDestination.isValidCoordinate(31.5204, 74.3587),
+        isTrue,
+      );
       expect(DriveTogetherDestination.isValidCoordinate(-90.0, -180.0), isTrue);
       expect(DriveTogetherDestination.isValidCoordinate(90.0, 180.0), isTrue);
     });
 
     test('4. Invalid latitude rejected', () {
-      expect(DriveTogetherDestination.isValidCoordinate(90.0001, 74.0), isFalse);
-      expect(DriveTogetherDestination.isValidCoordinate(-90.0001, 74.0), isFalse);
-      expect(DriveTogetherDestination.isValidCoordinate(double.nan, 74.0), isFalse);
+      expect(
+        DriveTogetherDestination.isValidCoordinate(90.0001, 74.0),
+        isFalse,
+      );
+      expect(
+        DriveTogetherDestination.isValidCoordinate(-90.0001, 74.0),
+        isFalse,
+      );
+      expect(
+        DriveTogetherDestination.isValidCoordinate(double.nan, 74.0),
+        isFalse,
+      );
 
       final dest = DriveTogetherDestination.fromMap({
         'name': 'Bad Lat',
@@ -67,9 +79,18 @@ void main() {
     });
 
     test('5. Invalid longitude rejected', () {
-      expect(DriveTogetherDestination.isValidCoordinate(31.0, 180.0001), isFalse);
-      expect(DriveTogetherDestination.isValidCoordinate(31.0, -180.0001), isFalse);
-      expect(DriveTogetherDestination.isValidCoordinate(31.0, double.nan), isFalse);
+      expect(
+        DriveTogetherDestination.isValidCoordinate(31.0, 180.0001),
+        isFalse,
+      );
+      expect(
+        DriveTogetherDestination.isValidCoordinate(31.0, -180.0001),
+        isFalse,
+      );
+      expect(
+        DriveTogetherDestination.isValidCoordinate(31.0, double.nan),
+        isFalse,
+      );
 
       final dest = DriveTogetherDestination.fromMap({
         'name': 'Bad Lon',
@@ -90,7 +111,11 @@ void main() {
 
       const callingUserId = 'participant-2';
       final canChange = callingUserId == session.hostUserId;
-      expect(canChange, isFalse, reason: 'Only the host owns destination authority');
+      expect(
+        canChange,
+        isFalse,
+        reason: 'Only the host owns destination authority',
+      );
     });
 
     test('7. Host can update destination during lobby if supported', () {
@@ -108,7 +133,8 @@ void main() {
       );
 
       const callingUserId = 'host-1';
-      final isHostInLobby = callingUserId == lobbySession.hostUserId &&
+      final isHostInLobby =
+          callingUserId == lobbySession.hostUserId &&
           lobbySession.status == DriveTogetherStatus.lobby;
       expect(isHostInLobby, isTrue);
 
@@ -144,9 +170,13 @@ void main() {
         ),
       );
 
-      final canMutateDestination = activeSession.status == DriveTogetherStatus.lobby;
-      expect(canMutateDestination, isFalse,
-          reason: 'Destination is immutable once the convoy is active');
+      final canMutateDestination =
+          activeSession.status == DriveTogetherStatus.lobby;
+      expect(
+        canMutateDestination,
+        isFalse,
+        reason: 'Destination is immutable once the convoy is active',
+      );
     });
 
     test('9. Destination survives serialization/recovery', () {
@@ -177,7 +207,10 @@ void main() {
         'destination': map,
       };
 
-      final restoredSession = DriveTogetherSession.fromMap(sessionMap, 'session-rec');
+      final restoredSession = DriveTogetherSession.fromMap(
+        sessionMap,
+        'session-rec',
+      );
       expect(restoredSession.destination, equals(original));
     });
 
@@ -225,7 +258,12 @@ void main() {
       expect(dist, lessThan(49000.0));
 
       // Short distance test: 100 meters north (~0.0009 degrees latitude)
-      final shortDist = calculateDistanceMeters(31.0000, 74.0000, 31.0009, 74.0000);
+      final shortDist = calculateDistanceMeters(
+        31.0000,
+        74.0000,
+        31.0009,
+        74.0000,
+      );
       expect(shortDist, closeTo(100.0, 5.0));
     });
 
@@ -484,7 +522,11 @@ void main() {
         now: now,
       );
 
-      expect(arrived, isFalse, reason: 'Single sample must not trigger arrival');
+      expect(
+        arrived,
+        isFalse,
+        reason: 'Single sample must not trigger arrival',
+      );
       expect(detector.candidateStartTime, equals(now));
       expect(detector.hasConfirmedArrival, isFalse);
     });
@@ -530,7 +572,11 @@ void main() {
         now: confirmed,
       );
 
-      expect(arrived, isTrue, reason: 'Sustained proximity & low speed confirms arrival');
+      expect(
+        arrived,
+        isTrue,
+        reason: 'Sustained proximity & low speed confirms arrival',
+      );
       expect(detector.hasConfirmedArrival, isTrue);
     });
 
@@ -754,19 +800,20 @@ void main() {
     test('30. Remove/block privacy unchanged', () async {
       var cleared = false;
       final controller = FriendPresenceLifecycleController(
-        publish: ({
-          required double latitude,
-          required double longitude,
-          required double heading,
-          required double speedKmh,
-        }) async {},
+        publish:
+            ({
+              required double latitude,
+              required double longitude,
+              required double heading,
+              required double speedKmh,
+            }) async {},
         clear: () async {
           cleared = true;
         },
       );
 
       controller.update(
-        isActivelyRecording: true,
+        shouldBeVisible: true,
         latitude: 31.0,
         longitude: 74.0,
         heading: 0,
@@ -774,7 +821,7 @@ void main() {
       );
       expect(controller.hasPublishedPresence, isTrue);
 
-      controller.update(isActivelyRecording: false);
+      controller.update(shouldBeVisible: false);
       await controller.drain();
       expect(controller.hasPublishedPresence, isFalse);
       expect(cleared, isTrue);
@@ -876,7 +923,10 @@ void main() {
         driveTogetherSessionId: 'sess-1',
       );
       expect(trip1.id, isNot(equals(trip2.id)));
-      expect(trip1.driveTogetherSessionId, equals(trip2.driveTogetherSessionId));
+      expect(
+        trip1.driveTogetherSessionId,
+        equals(trip2.driveTogetherSessionId),
+      );
     });
 
     test('39. Solo Dashboard Start Trip remains SOLO', () {

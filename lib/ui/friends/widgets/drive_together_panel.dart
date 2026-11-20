@@ -291,9 +291,7 @@ Future<void> _showFriendPicker(
                               isSelected
                                   ? Icons.check_circle_rounded
                                   : Icons.circle_outlined,
-                              color: isSelected
-                                  ? Colors.white
-                                  : Colors.white38,
+                              color: isSelected ? Colors.white : Colors.white38,
                               size: 22,
                             ),
                           ],
@@ -469,7 +467,12 @@ class _InviteCardState extends ConsumerState<_InviteCard> {
       // Lobby" flow: don't make the user hunt for a separate "Open" tap
       // right after the action that was supposed to bring them here.
       if (mounted) {
-        await _showLobby(context, ref, widget.invite.session.id, widget.friends);
+        await _showLobby(
+          context,
+          ref,
+          widget.invite.session.id,
+          widget.friends,
+        );
       }
     } catch (error) {
       if (mounted) _showError(context, error);
@@ -581,38 +584,41 @@ class _CurrentSessionCard extends ConsumerWidget {
               ? 'Lobby · ${membership.participant.state.name}'
               : 'Active drive (Just Drive)');
 
-    return _card(
-      child: Row(
-        children: [
-          const Icon(Icons.group_rounded, color: Colors.white70),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Drive Together',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _showLobby(context, ref, membership.session.id, friends),
+      child: _card(
+        child: Row(
+          children: [
+            const Icon(Icons.group_rounded, color: Colors.white70),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Drive Together',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-                Text(
-                  destText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-              ],
+                  Text(
+                    destText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
             ),
-          ),
-          TextButton(
-            onPressed: () =>
-                _showLobby(context, ref, membership.session.id, friends),
-            style: TextButton.styleFrom(foregroundColor: Colors.white),
-            child: const Text('Open lobby'),
-          ),
-        ],
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white38,
+              size: 22,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -811,11 +817,13 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                   final statusColor = switch (participant.state) {
                     DriveTogetherParticipantState.ready ||
                     DriveTogetherParticipantState.driving ||
-                    DriveTogetherParticipantState.arrived =>
-                      const Color(0xFF4ADE80),
+                    DriveTogetherParticipantState.arrived => const Color(
+                      0xFF4ADE80,
+                    ),
                     DriveTogetherParticipantState.left ||
-                    DriveTogetherParticipantState.declined =>
-                      const Color(0xFFFF7B7B),
+                    DriveTogetherParticipantState.declined => const Color(
+                      0xFFFF7B7B,
+                    ),
                     _ => Colors.white38,
                   };
                   return Container(
@@ -878,11 +886,15 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
               ),
             ),
             const SizedBox(height: 10),
+            // "I'm ready" is the one thing everyone (host included) needs to
+            // tap — the session auto-starts the moment every active
+            // participant is ready (server-side), so there is no separate
+            // required "Start" step in the normal case.
             if (session.status == DriveTogetherStatus.lobby &&
                 currentParticipant != null &&
                 currentParticipant.state !=
                     DriveTogetherParticipantState.invited)
-              OutlinedButton(
+              FilledButton(
                 onPressed: _busyAction != null
                     ? null
                     : () => _runAction(
@@ -893,9 +905,9 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                               DriveTogetherParticipantState.ready,
                         ),
                       ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
                 ),
                 child: _actionLabel(
                   'ready',
@@ -903,22 +915,39 @@ class _DriveTogetherLobbyState extends ConsumerState<_DriveTogetherLobby> {
                           DriveTogetherParticipantState.ready
                       ? 'Not ready'
                       : 'I\'m ready',
+                  color: Colors.black,
                 ),
               ),
-            if (session.status == DriveTogetherStatus.lobby && isHost)
-              FilledButton(
+            // Host-only fallback for when someone is stalling — only shown
+            // once there's actually a straggler to override, not alongside
+            // "I'm ready" as if it were a second required step.
+            if (session.status == DriveTogetherStatus.lobby &&
+                isHost &&
+                participants.any(
+                  (p) =>
+                      p.state != DriveTogetherParticipantState.ready &&
+                      p.state != DriveTogetherParticipantState.driving &&
+                      p.state != DriveTogetherParticipantState.arrived &&
+                      p.state != DriveTogetherParticipantState.left &&
+                      p.state != DriveTogetherParticipantState.declined &&
+                      p.userId != uid,
+                )) ...[
+              const SizedBox(height: 8),
+              TextButton(
                 onPressed: _busyAction != null
                     ? null
                     : () => _runAction(
                         'start',
                         () => repository.startSession(sessionId),
                       ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
+                style: TextButton.styleFrom(foregroundColor: Colors.white60),
+                child: _actionLabel(
+                  'start',
+                  'Start anyway, without waiting',
+                  color: Colors.white60,
                 ),
-                child: _actionLabel('start', 'Start', color: Colors.black),
               ),
+            ],
             if (session.status == DriveTogetherStatus.active)
               FilledButton(
                 onPressed: () =>
@@ -1127,4 +1156,3 @@ class _RecentCompletedDriveCard extends StatelessWidget {
     );
   }
 }
-

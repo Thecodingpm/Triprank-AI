@@ -1,6 +1,5 @@
 import 'package:trip_pulse_ai/features/driver_score/viewmodel/driver_score_viewmodel.dart';
 import 'package:flutter/material.dart';
-import 'package:trip_pulse_ai/ui/demo_trip/demo_trip_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
@@ -239,20 +238,17 @@ class _DashboardHomeView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final owner = ref.watch(tripRepositoryProvider).userId;
-    final demo = ref.watch(demoTripEnabledProvider);
-    final demoTrips = demo ? createDemoTrips() : null;
-    final demoTrip = demoTrips?.firstOrNull;
     // The stats dashboard is only for accounts that have at least one trip;
     // it must never flash its zeroed-out state. A refresh (app resume,
     // post-sync) keeps its previous value, so whichever screen is showing
     // stays put until the new answer lands instead of flickering.
-    final tripsState = demo ? null : ref.watch(dashboardTripsProvider);
-    final knownTrips = tripsState?.valueOrNull;
+    final tripsState = ref.watch(dashboardTripsProvider);
+    final knownTrips = tripsState.valueOrNull;
     final firstDriveHeader = _Header(
       key: ValueKey(owner),
       onOpenSettings: () => context.push(AppRoutes.profile),
     );
-    if (tripsState != null && knownTrips == null && !tripsState.hasError) {
+    if (knownTrips == null && !tripsState.hasError) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: Column(
@@ -277,7 +273,7 @@ class _DashboardHomeView extends ConsumerWidget {
     // No trips, or they couldn't be loaded at all (the provider only fails
     // when there are none on this device): the first-drive screen still
     // lets them start driving.
-    if (tripsState != null && (knownTrips?.isEmpty ?? true)) {
+    if (knownTrips?.isEmpty ?? true) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: FirstDriveHero(
@@ -302,25 +298,8 @@ class _DashboardHomeView extends ConsumerWidget {
                 onOpenSettings: () => context.push(AppRoutes.profile),
               ),
               DashboardOverview(
-                previewScore: demo ? createDemoScore() : null,
-                previewTrips: demoTrips,
-                // Demo trips open the exact same Trip Summary screen a real
-                // trip does — same map, same Replay button — so testing or
-                // recording demo mode shows a true preview of the real
-                // experience, not a separate placeholder.
-                onViewTrip: demo
-                    ? () => context.push(
-                        '${AppRoutes.tripDetails}/${demoTrip!.id}',
-                        extra: demoTrip,
-                      )
-                    : null,
                 startKey: keyStartTrip,
-                onStartTrip: () {
-                  if (demo) {
-                    ref.read(demoTripEnabledProvider.notifier).state = false;
-                  }
-                  onStartTrip();
-                },
+                onStartTrip: onStartTrip,
               ),
             ],
           ),

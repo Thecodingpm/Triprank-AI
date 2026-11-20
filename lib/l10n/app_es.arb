@@ -1,0 +1,11 @@
+{
+  "@@locale": "es",
+  "welcomeHeadline": "Haz que cada trayecto cuente.",
+  "welcomeTaglineScore": "Puntúa cada trayecto",
+  "welcomeTaglineLeaderboard": "Escala en la clasificación de tu país",
+  "welcomeTaglineReplay": "Revive cada ruta",
+  "welcomeGetStarted": "Empezar",
+  "welcomeSignIn": "¿Ya tienes una cuenta? Inicia sesión",
+  "languageTitle": "Idioma",
+  "languageAutomatic": "Automático"
+}
