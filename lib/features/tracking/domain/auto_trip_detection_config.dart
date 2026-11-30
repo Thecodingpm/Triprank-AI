@@ -15,6 +15,11 @@ class AutoTripDetectionConfig {
     this.minimumVerificationSamples = 3,
     this.minimumSpeedKmh = 15.0,
     this.minimumConsecutiveSpeedSamples = 2,
+    this.cityMinimumSpeedKmh = 10.0,
+    this.cityMinimumDisplacementMeters = 40.0,
+    this.cityMinimumElapsedBeforeConfirm = const Duration(seconds: 15),
+    this.cityMinimumMovingSamples = 3,
+    this.preTripBufferMaxAge = const Duration(seconds: 120),
     this.maxAccuracyMeters = 30.0,
     this.minimumDisplacementMeters = 50.0,
     this.minimumElapsedBeforeConfirm = const Duration(seconds: 10),
@@ -40,6 +45,21 @@ class AutoTripDetectionConfig {
 
   /// Number of consecutive samples that must exceed [minimumSpeedKmh].
   final int minimumConsecutiveSpeedSamples;
+
+  /// City-tier minimum speed (km/h) for stop-and-go urban driving.
+  final double cityMinimumSpeedKmh;
+
+  /// City-tier minimum total displacement (m) during verification.
+  final double cityMinimumDisplacementMeters;
+
+  /// City-tier minimum elapsed time before confirming stop-and-go driving.
+  final Duration cityMinimumElapsedBeforeConfirm;
+
+  /// City-tier minimum non-consecutive samples exceeding [cityMinimumSpeedKmh].
+  final int cityMinimumMovingSamples;
+
+  /// Maximum age of GPS points retained in the pre-trip rolling buffer.
+  final Duration preTripBufferMaxAge;
 
   /// Maximum horizontal accuracy (m) for a GPS sample to count.
   final double maxAccuracyMeters;

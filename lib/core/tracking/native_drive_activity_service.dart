@@ -125,6 +125,37 @@ class NativeDriveActivityService {
   }
 
   // ---------------------------------------------------------------------------
+  // Low-power 150m wake geofence (terminated-app background wake-up)
+  // ---------------------------------------------------------------------------
+
+  /// Plants a 150 m circular CLCircularRegion geofence at the user's current
+  /// parked location.  When the user drives away and exits the geofence iOS
+  /// wakes the app—even if it was fully terminated—allowing drive detection to
+  /// start automatically without user interaction.
+  ///
+  /// Call this once after a trip ends (or on first FSM startup when idle).
+  /// Requires "Always" location permission on iOS.
+  Future<void> plantWakeGeofence() async {
+    try {
+      await _methodChannel.invokeMethod<void>('plantWakeGeofence');
+      debugPrint('[NativeActivity] Wake geofence planted.');
+    } on PlatformException catch (e) {
+      debugPrint('[NativeActivity] plantWakeGeofence failed: $e');
+    }
+  }
+
+  /// Clears the wake geofence.  Call this when a trip starts so the geofence
+  /// does not fire spuriously while the car is already in motion.
+  Future<void> clearWakeGeofence() async {
+    try {
+      await _methodChannel.invokeMethod<void>('clearWakeGeofence');
+      debugPrint('[NativeActivity] Wake geofence cleared.');
+    } on PlatformException catch (e) {
+      debugPrint('[NativeActivity] clearWakeGeofence failed: $e');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------------
 

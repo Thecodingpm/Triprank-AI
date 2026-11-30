@@ -14,6 +14,8 @@ import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/gps_quality_config.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/vehicle_motion_config.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/vehicle_motion_models.dart';
+import 'package:trip_pulse_ai/features/tracking/domain/zero_to_sixty_tracker.dart';
+import 'package:trip_pulse_ai/features/trip_recording/data/active_trip_checkpoint_service.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
@@ -44,6 +46,7 @@ class TripRecordingState {
   final double liveResultantG;
   final CalibrationState motionCalibrationState;
   final double motionOrientationConfidence;
+  final double? bestZeroToSixtySeconds;
 
   const TripRecordingState({
     this.status = RecordingState.idle,
@@ -62,6 +65,7 @@ class TripRecordingState {
     this.liveResultantG = 0,
     this.motionCalibrationState = CalibrationState.uncalibrated,
     this.motionOrientationConfidence = 0,
+    this.bestZeroToSixtySeconds,
   });
 
   TripRecordingState copyWith({
@@ -83,6 +87,7 @@ class TripRecordingState {
     double? liveResultantG,
     CalibrationState? motionCalibrationState,
     double? motionOrientationConfidence,
+    double? bestZeroToSixtySeconds,
   }) {
     return TripRecordingState(
       status: status ?? this.status,
@@ -107,6 +112,8 @@ class TripRecordingState {
           motionCalibrationState ?? this.motionCalibrationState,
       motionOrientationConfidence:
           motionOrientationConfidence ?? this.motionOrientationConfidence,
+      bestZeroToSixtySeconds:
+          bestZeroToSixtySeconds ?? this.bestZeroToSixtySeconds,
     );
   }
 }
@@ -118,6 +125,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   final TripRepository _repository;
   final NotificationService? _notificationService;
   final DriveTogetherRepository _driveTogetherRepository;
+  final ZeroToSixtyTracker _zeroToSixtyTracker = ZeroToSixtyTracker();
+  final ActiveTripCheckpointService _checkpointService =
+      ActiveTripCheckpointService();
   final _uuid = const Uuid();
 
   StreamSubscription? _gpsSubscription;
@@ -138,12 +148,13 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   bool _hasEverMoved = false;
 
   static const _maxTripDuration = Duration(hours: 2); // safety ceiling
-  static const _gpsTimeoutDelay = Duration(minutes: 5); // GPS silence timeout
+  static const _gpsTimeoutDelay = Duration(minutes: 5); // GPS silence timeout for auto-trips
+  static const _gpsTimeoutDelayManual = Duration(minutes: 20); // much longer for manual trips — user deliberately started
   static const _parkingTimeoutDuration = Duration(
     minutes: 3,
   ); // 3-minute dwell buffer
   static const _autoStopSpeedKmhThreshold = 8.0; // ~5 mph
-  static const _resumeDrivingSpeedKmhThreshold = 15.0; // ~9.3 mph
+  static const _resumeDrivingSpeedKmhThreshold = 8.0; // same as entry — no dead zone
 
   TripRecordingViewModel({
     required GpsService gpsService,
@@ -166,9 +177,12 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     String startSource = 'manual',
     String? driveTogetherSessionId,
     bool developerSimulation = false,
+    List<GpsPoint>? initialBuffer,
   }) async {
     try {
-      _startTime = DateTime.now();
+      _startTime = (initialBuffer != null && initialBuffer.isNotEmpty)
+          ? initialBuffer.first.timestamp
+          : DateTime.now();
       _totalDistanceMeters = 0;
       _lastMilestoneDistanceKm = 0;
       _prevPoint = null;
@@ -178,7 +192,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       _lastProcessedV2EventCount = 0;
       _autoStopParkingTimer?.cancel();
       _autoStopParkingTimer = null;
+      _zeroToSixtyTracker.reset();
       _analyticsEngine.startTrip();
+      _analyticsEngine.suppressGpsMotionEvents = _sensorService.isV2Active;
 
       if (developerSimulation) {
         _gpsService.startDeveloperSimulation();
@@ -187,12 +203,38 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
         _sensorService.startListening();
       }
 
+      if (initialBuffer != null && initialBuffer.isNotEmpty) {
+        final seeded = _gpsService.seedPreTripPoints(initialBuffer);
+        for (final pt in seeded) {
+          if (pt.persistToRoute || _accumulatedRoute.isEmpty) {
+            _accumulatedRoute.add(pt);
+          }
+          if (!_gpsService.isV2Active && _prevPoint != null) {
+            _totalDistanceMeters += GpsService.calculateDistance(
+              _prevPoint!,
+              pt,
+            );
+          }
+          _prevPoint = pt;
+          if (pt.speedKmh >= 3.0) {
+            _hasEverMoved = true;
+          }
+        }
+        if (_gpsService.isV2Active) {
+          _totalDistanceMeters = _gpsService.pipelineTotalDistanceMeters;
+          if (_gpsService.hasExitedStationaryLock) {
+            _hasEverMoved = true;
+          }
+        }
+      }
+
+      final initialDistKm = _totalDistanceMeters / 1000;
       final tripId = _uuid.v4();
       final trip = Trip(
         id: tripId,
         startTime: _startTime!,
         status: TripStatus.recording,
-        route: const [],
+        route: List.unmodifiable(_accumulatedRoute),
         events: const [],
         startSource: startSource,
         driveTogetherSessionId: driveTogetherSessionId,
@@ -201,11 +243,12 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       state = state.copyWith(
         status: RecordingState.recording,
         currentTrip: trip,
-        routePoints: [],
+        routePoints: List.unmodifiable(_accumulatedRoute),
+        lastLivePoint: _prevPoint,
         events: [],
-        currentSpeedKmh: 0,
-        totalDistanceKm: 0,
-        elapsed: Duration.zero,
+        currentSpeedKmh: _prevPoint?.speedKmh ?? 0,
+        totalDistanceKm: initialDistKm,
+        elapsed: DateTime.now().difference(_startTime!),
         isManualStart: isManual,
       );
 
@@ -241,6 +284,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
         if (state.status == RecordingState.recording ||
             state.status == RecordingState.paused) {
           stopTrip(); // save whatever was recorded
+          // The FSM self-heals on the next GPS point via _onActiveGpsPoint
         }
       });
 
@@ -263,7 +307,10 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   /// Resets the GPS-silence watchdog. Called every time a GPS point arrives.
   void _resetGpsTimeout() {
     _gpsTimeoutTimer?.cancel();
-    _gpsTimeoutTimer = Timer(_gpsTimeoutDelay, () {
+    // Manual trips get a much longer timeout — the user deliberately started
+    // the trip and shouldn't have it cut off by a brief GPS hiccup or tunnel.
+    final delay = state.isManualStart ? _gpsTimeoutDelayManual : _gpsTimeoutDelay;
+    _gpsTimeoutTimer = Timer(delay, () {
       // GPS stopped sending updates — auto-save the trip
       if (state.status == RecordingState.recording ||
           state.status == RecordingState.paused) {
@@ -324,13 +371,33 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     if (point.persistToRoute) {
       _accumulatedRoute.add(point);
     }
+    _zeroToSixtyTracker.evaluate(
+      speedKmh: point.speedKmh,
+      timestamp: point.timestamp,
+    );
     state = state.copyWith(
       routePoints: List.unmodifiable(_accumulatedRoute),
       lastLivePoint: point,
       currentSpeedKmh: point.speedKmh,
       totalDistanceKm: currentDistKm,
       events: _analyticsEngine.events,
+      bestZeroToSixtySeconds: _zeroToSixtyTracker.bestSeconds,
     );
+
+    if (state.currentTrip != null && _startTime != null) {
+      unawaited(
+        _checkpointService.saveCheckpoint(
+          ActiveTripCheckpoint(
+            tripId: state.currentTrip!.id,
+            startTime: _startTime!,
+            startSource: state.currentTrip!.startSource,
+            totalDistanceMeters: _totalDistanceMeters,
+            routePoints: List<GpsPoint>.unmodifiable(_accumulatedRoute),
+            bestZeroToSixtySeconds: _zeroToSixtyTracker.bestSeconds,
+          ),
+        ),
+      );
+    }
 
     // ── Smart Auto-Stop Logic (ONLY applies if trip was auto-started) ──────
     // If the user manually tapped "Start Trip", auto-stop is completely disabled.
@@ -444,22 +511,34 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   void pauseTrip() {
     if (state.status != RecordingState.recording) return;
     HapticFeedback.lightImpact();
-    // Pause GPS and stop the elapsed timer while paused
+    // Pause GPS and stop all timers — including the GPS-silence watchdog and
+    // the absolute-duration watchdog — so they don't fire while paused and
+    // silently end the trip without user consent.
     _gpsSubscription?.pause();
     _elapsedTimer?.cancel();
+    _watchdogTimer?.cancel();
+    _gpsTimeoutTimer?.cancel();
     state = state.copyWith(status: RecordingState.paused);
   }
 
   void resumeTrip() {
     if (state.status != RecordingState.paused) return;
     HapticFeedback.mediumImpact();
-    // Resume GPS and restart the elapsed timer
+    // Resume GPS and restart elapsed timer and watchdogs.
     _gpsSubscription?.resume();
     _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (state.status == RecordingState.recording && _startTime != null) {
         state = state.copyWith(elapsed: DateTime.now().difference(_startTime!));
       }
     });
+    // Restart watchdogs with their full durations — pause resets the clock.
+    _watchdogTimer = Timer(_maxTripDuration, () {
+      if (state.status == RecordingState.recording ||
+          state.status == RecordingState.paused) {
+        stopTrip();
+      }
+    });
+    _resetGpsTimeout();
     state = state.copyWith(status: RecordingState.recording);
   }
 
@@ -510,59 +589,77 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     // for this routine action.
     HapticFeedback.mediumImpact();
 
-    // Reverse geocode start and end coordinates for human-readable real addresses
-    String? startAddr;
-    String? endAddr;
-    if (state.routePoints.isNotEmpty) {
-      try {
-        final start = state.routePoints.first;
-        final startPlaces = await placemarkFromCoordinates(
-          start.latitude,
-          start.longitude,
-        ).timeout(const Duration(milliseconds: 1500));
-        if (startPlaces.isNotEmpty) {
-          final p = startPlaces.first;
-          final parts = [
-            p.street,
-            p.subLocality ?? p.locality,
-          ].where((s) => s != null && s.isNotEmpty).toList();
-          startAddr = parts.isNotEmpty
-              ? parts.join(', ')
-              : (p.name ?? p.locality);
-        }
-      } catch (_) {}
-
-      try {
-        final end = state.routePoints.last;
-        final endPlaces = await placemarkFromCoordinates(
-          end.latitude,
-          end.longitude,
-        ).timeout(const Duration(milliseconds: 1500));
-        if (endPlaces.isNotEmpty) {
-          final p = endPlaces.first;
-          final parts = [
-            p.street,
-            p.subLocality ?? p.locality,
-          ].where((s) => s != null && s.isNotEmpty).toList();
-          endAddr = parts.isNotEmpty
-              ? parts.join(', ')
-              : (p.name ?? p.locality);
-        }
-      } catch (_) {}
-    }
-
+    // Save the trip immediately — before any network calls — so a crash
+    // during geocoding never loses the user's data.
     final completedTrip = state.currentTrip?.copyWith(
       endTime: DateTime.now(),
       status: TripStatus.completed,
       route: state.routePoints,
       events: state.events,
       analytics: analytics,
-      startAddress: startAddr,
-      endAddress: endAddr,
     );
 
     if (completedTrip != null) {
-      await _repository.insertTrip(completedTrip);
+      try {
+        await _repository.insertTrip(completedTrip);
+      } catch (e) {
+        // DB save failed — reset to idle so the user can retry instead of
+        // being stuck in the "Saving…" state forever.
+        debugPrint('[TripRecording] insertTrip failed: $e');
+        _analyticsEngine.reset();
+        await _leaveDriveTogetherSessionSafely(driveTogetherSessionId);
+        state = const TripRecordingState();
+        return null;
+      }
+      // Clear crash-recovery checkpoint only after the trip is safely on disk.
+      await _checkpointService.clearCheckpoint();
+
+      // Reverse geocode start and end addresses in parallel after the trip
+      // is already safely saved. Failures here are non-fatal.
+      if (state.routePoints.isNotEmpty) {
+        unawaited(() async {
+          try {
+            final start = state.routePoints.first;
+            final end = state.routePoints.last;
+            final results = await Future.wait([
+              placemarkFromCoordinates(start.latitude, start.longitude)
+                  .timeout(const Duration(milliseconds: 1500)),
+              placemarkFromCoordinates(end.latitude, end.longitude)
+                  .timeout(const Duration(milliseconds: 1500)),
+            ]);
+
+            String? startAddr;
+            String? endAddr;
+
+            if (results[0].isNotEmpty) {
+              final p = results[0].first;
+              final parts = [p.street, p.subLocality ?? p.locality]
+                  .where((s) => s != null && s.isNotEmpty)
+                  .toList();
+              startAddr =
+                  parts.isNotEmpty ? parts.join(', ') : (p.name ?? p.locality);
+            }
+            if (results[1].isNotEmpty) {
+              final p = results[1].first;
+              final parts = [p.street, p.subLocality ?? p.locality]
+                  .where((s) => s != null && s.isNotEmpty)
+                  .toList();
+              endAddr =
+                  parts.isNotEmpty ? parts.join(', ') : (p.name ?? p.locality);
+            }
+
+            if (startAddr != null || endAddr != null) {
+              final updated = completedTrip.copyWith(
+                startAddress: startAddr,
+                endAddress: endAddr,
+              );
+              await _repository.updateTrip(updated);
+            }
+          } catch (_) {
+            // Geocoding is best-effort — trip is already saved without addresses.
+          }
+        }());
+      }
       final sessionId = completedTrip.driveTogetherSessionId;
       if (sessionId != null) {
         try {
@@ -622,6 +719,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _elapsedTimer?.cancel();
     _watchdogTimer?.cancel();
     _gpsTimeoutTimer?.cancel();
+    unawaited(_checkpointService.clearCheckpoint());
     // Reset analytics engine so stale events don't bleed into the next trip
     _analyticsEngine.reset();
 
@@ -653,6 +751,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _elapsedTimer?.cancel();
     _watchdogTimer?.cancel();
     _gpsTimeoutTimer?.cancel();
+    unawaited(_checkpointService.clearCheckpoint());
     super.dispose();
   }
 }
@@ -697,6 +796,7 @@ final gpsServiceProvider = Provider<GpsService>((ref) {
     );
     v2Enabled = true;
   }
+
   return GpsService(enableQualityPipelineV2: v2Enabled, pipelineConfig: config);
 });
 

@@ -43,6 +43,14 @@ class DrivingAnalyticsEngine {
   double _prevGpsSpeedMs = 0;
   GpsPoint? _prevGpsPoint;
 
+  /// When true, the calibrated V2 motion pipeline owns braking/accel/cornering
+  /// events, so the fallback GPS-delta heuristic is suppressed to prevent
+  /// false positives from GPS speed jitter on highway cruise control.
+  bool suppressGpsMotionEvents = false;
+
+  int _consecutiveGpsBrakeSamples = 0;
+  int _consecutiveGpsAccelSamples = 0;
+
   List<DrivingEvent> get events => List.unmodifiable(_events);
   List<GpsPoint> get gpsPoints => List.unmodifiable(_gpsPoints);
 
@@ -65,6 +73,8 @@ class DrivingAnalyticsEngine {
     _maxSpeed = 0;
     _prevGpsSpeedMs = 0;
     _prevGpsPoint = null;
+    _consecutiveGpsBrakeSamples = 0;
+    _consecutiveGpsAccelSamples = 0;
   }
 
   /// Alias for [startTrip] — clears all accumulated data without starting
@@ -205,8 +215,10 @@ class DrivingAnalyticsEngine {
       );
     }
 
-    // ── Sudden stop (sensor-based: extreme deceleration) ──
-    if (raw.forwardAcceleration < AppConstants.suddenStopThreshold) {
+    // ── Sudden stop (sensor-based: extreme deceleration with GPS confirmation) ──
+    if (raw.forwardAcceleration < AppConstants.suddenStopThreshold &&
+        currentSpeed > 15.0 &&
+        isGpsDecelerating) {
       _emitEvent(
         type: DrivingEventType.suddenStop,
         lat: lat,
@@ -255,19 +267,40 @@ class DrivingAnalyticsEngine {
 
   /// GPS-based speed rate of change calculation.
   /// Detects real deceleration & acceleration independent of phone orientation.
+  /// Requires good GPS accuracy (<= 20m) and 2 consecutive samples so a single
+  /// Doppler speed glitch on highway cruise control cannot fire a false event.
   void _checkGpsAccelerationAndBraking(GpsPoint point) {
-    if (_prevGpsPoint != null) {
-      final dtSeconds =
-          point.timestamp.difference(_prevGpsPoint!.timestamp).inMilliseconds /
-          1000.0;
-      if (dtSeconds >= 0.4 && dtSeconds <= 3.0) {
-        final dvMs = point.speed - _prevGpsSpeedMs;
-        final accelMs2 = dvMs / dtSeconds;
+    if (suppressGpsMotionEvents) return;
 
-        final prevSpeedKmh = _prevGpsSpeedMs * 3.6;
+    final prev = _prevGpsPoint;
+    if (prev == null) return;
 
-        // Sudden Stop from GPS (requires vehicle was actually moving >= 15 km/h)
-        if (accelMs2 <= AppConstants.suddenStopThreshold && prevSpeedKmh >= 15.0) {
+    // Never infer harsh braking/acceleration from low-accuracy GPS fixes.
+    if (point.accuracy > 20.0 || prev.accuracy > 20.0) {
+      _consecutiveGpsBrakeSamples = 0;
+      _consecutiveGpsAccelSamples = 0;
+      return;
+    }
+
+    final dtSeconds =
+        point.timestamp.difference(prev.timestamp).inMilliseconds / 1000.0;
+    if (dtSeconds < 0.8 || dtSeconds > 3.0) {
+      _consecutiveGpsBrakeSamples = 0;
+      _consecutiveGpsAccelSamples = 0;
+      return;
+    }
+
+    final dvMs = point.speed - _prevGpsSpeedMs;
+    final accelMs2 = dvMs / dtSeconds;
+    final prevSpeedKmh = _prevGpsSpeedMs * 3.6;
+
+    // Braking / sudden stop check
+    if (accelMs2 <= AppConstants.harshBrakingThreshold && prevSpeedKmh >= 15.0) {
+      _consecutiveGpsBrakeSamples++;
+      _consecutiveGpsAccelSamples = 0;
+
+      if (_consecutiveGpsBrakeSamples >= 2) {
+        if (accelMs2 <= AppConstants.suddenStopThreshold) {
           _emitEvent(
             type: DrivingEventType.suddenStop,
             lat: point.latitude,
@@ -276,9 +309,7 @@ class DrivingAnalyticsEngine {
             timestamp: point.timestamp,
             description: '${accelMs2.toStringAsFixed(1)} m/s² (GPS)',
           );
-        }
-        // Harsh Braking from GPS (requires vehicle was actually moving >= 15 km/h)
-        else if (accelMs2 <= AppConstants.harshBrakingThreshold && prevSpeedKmh >= 15.0) {
+        } else {
           _emitEvent(
             type: DrivingEventType.harshBraking,
             lat: point.latitude,
@@ -288,19 +319,25 @@ class DrivingAnalyticsEngine {
             description: '${accelMs2.toStringAsFixed(1)} m/s² (GPS)',
           );
         }
-        // Harsh Acceleration from GPS (only if moving > 8 km/h to avoid GPS drift at stop)
-        else if (accelMs2 >= AppConstants.harshAccelerationThreshold &&
-            point.speedKmh > 8.0) {
-          _emitEvent(
-            type: DrivingEventType.harshAcceleration,
-            lat: point.latitude,
-            lon: point.longitude,
-            intensity: min(1.0, accelMs2 / 5.0),
-            timestamp: point.timestamp,
-            description: '+${accelMs2.toStringAsFixed(1)} m/s² (GPS)',
-          );
-        }
       }
+    } else if (accelMs2 >= AppConstants.harshAccelerationThreshold &&
+        point.speedKmh > 8.0) {
+      _consecutiveGpsAccelSamples++;
+      _consecutiveGpsBrakeSamples = 0;
+
+      if (_consecutiveGpsAccelSamples >= 2) {
+        _emitEvent(
+          type: DrivingEventType.harshAcceleration,
+          lat: point.latitude,
+          lon: point.longitude,
+          intensity: min(1.0, accelMs2 / 5.0),
+          timestamp: point.timestamp,
+          description: '+${accelMs2.toStringAsFixed(1)} m/s² (GPS)',
+        );
+      }
+    } else {
+      _consecutiveGpsBrakeSamples = 0;
+      _consecutiveGpsAccelSamples = 0;
     }
   }
 

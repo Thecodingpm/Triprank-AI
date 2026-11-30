@@ -328,11 +328,10 @@ class _HeaderState extends ConsumerState<_Header> {
     _loadProfile();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _loadProfile();
-  }
+  // didChangeDependencies intentionally omitted — _loadProfile() runs once
+  // in initState. Calling it again here would fire twice on first build and
+  // on every inherited-widget change (theme, locale, MediaQuery), causing
+  // redundant DB reads and a potential race condition.
 
   Future<void> _loadProfile() async {
     try {

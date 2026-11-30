@@ -69,7 +69,7 @@ class TripRepository {
 
     return openDatabase(
       path,
-      version: 6, // v6: optional Drive Together session reference
+      version: 7, // v7: performance indices on trips table
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE trips(
@@ -144,6 +144,18 @@ class TripRepository {
           'level': 1,
           'streak': 0,
         });
+
+        // Performance indices — trips table is queried by status and startTime
+        // on every screen load; without indices these are full-table scans.
+        await db.execute(
+          'CREATE INDEX idx_trips_status ON trips(status)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_trips_starttime ON trips(startTime)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_trips_status_starttime ON trips(status, startTime)',
+        );
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         // Run migrations incrementally — each version block adds what's new.
@@ -196,6 +208,18 @@ class TripRepository {
             'ALTER TABLE trips ADD COLUMN driveTogetherSessionId TEXT',
           );
         }
+        if (oldVersion < 7) {
+          // v7: performance indices — avoids full-table scans on status/startTime
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_trips_status ON trips(status)',
+          );
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_trips_starttime ON trips(startTime)',
+          );
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_trips_status_starttime ON trips(status, startTime)',
+          );
+        }
       },
     );
   }
@@ -217,14 +241,22 @@ class TripRepository {
         tripToSave.toLocalMap(),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {
-      // Step 9 Fallback: If compression fails, fallback to legacy JSON without losing trip
-      tripToSave = trip.copyWith(routeCompressionVersion: 1, schemaVersion: 1);
-      await db.insert(
-        'trips',
-        tripToSave.toLocalMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+    } catch (primaryError) {
+      // V2 compression failed — try V1 legacy JSON before giving up.
+      debugPrint('[TripRepository] V2 insert failed ($primaryError); trying V1 fallback');
+      try {
+        tripToSave = trip.copyWith(routeCompressionVersion: 1, schemaVersion: 1);
+        await db.insert(
+          'trips',
+          tripToSave.toLocalMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      } catch (fallbackError) {
+        // Both attempts failed — rethrow so stopTrip() can reset state to idle
+        // instead of leaving the app stuck in RecordingState.saving.
+        debugPrint('[TripRepository] V1 fallback also failed: $fallbackError');
+        rethrow;
+      }
     }
     _syncTripToCloud(tripToSave);
   }

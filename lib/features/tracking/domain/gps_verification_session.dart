@@ -34,6 +34,7 @@ class VerificationResult {
     this.samplesCollected = 0,
     this.peakSpeedKmh = 0,
     this.displacementMeters = 0,
+    this.bufferedSamples = const [],
     this.reason,
   });
 
@@ -41,6 +42,7 @@ class VerificationResult {
   final int samplesCollected;
   final double peakSpeedKmh;
   final double displacementMeters;
+  final List<GpsPoint> bufferedSamples;
   final String? reason;
 
   bool get isConfirmed => outcome == VerificationOutcome.confirmed;
@@ -66,10 +68,10 @@ class GpsVerificationSession {
   Timer? _windowTimer;
   Completer<VerificationResult>? _completer;
 
-  // Accumulated verification data
+  // Accumulated verification data (rolling pre-trip buffer)
   final List<GpsPoint> _samples = [];
   int _consecutiveSpeedSamples = 0;
-  GpsPoint? _firstSample;
+  int _cityMovingSamples = 0;
 
   bool _active = false;
   bool get isActive => _active;
@@ -92,7 +94,7 @@ class GpsVerificationSession {
     _active = true;
     _samples.clear();
     _consecutiveSpeedSamples = 0;
-    _firstSample = null;
+    _cityMovingSamples = 0;
     _completer = Completer<VerificationResult>();
 
     // Check permission first
@@ -138,7 +140,7 @@ class GpsVerificationSession {
         distanceFilter: 10,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,
-        allowBackgroundLocationUpdates: false,
+        allowBackgroundLocationUpdates: true, // must be true — if user gets a call during the 45s verification window the app backgrounds and GPS must keep firing
       );
     } else {
       settings = const LocationSettings(
@@ -193,7 +195,11 @@ class GpsVerificationSession {
     );
 
     _samples.add(point);
-    _firstSample ??= point;
+    // Maintain rolling FIFO window (pre-trip buffer pattern)
+    final cutoff = point.timestamp.subtract(_config.preTripBufferMaxAge);
+    while (_samples.length > 1 && _samples.first.timestamp.isBefore(cutoff)) {
+      _samples.removeAt(0);
+    }
 
     final speedKmh = cleanSpeed * 3.6;
 
@@ -203,25 +209,46 @@ class GpsVerificationSession {
       _consecutiveSpeedSamples = 0;
     }
 
+    if (speedKmh >= _config.cityMinimumSpeedKmh) {
+      _cityMovingSamples++;
+    }
+
     debugPrint(
       '[GpsVerify] Sample ${_samples.length}: '
       'speed=${speedKmh.toStringAsFixed(1)} km/h '
       'acc=${position.accuracy.toStringAsFixed(0)} m '
-      'consec=$_consecutiveSpeedSamples',
+      'consec=$_consecutiveSpeedSamples city=$_cityMovingSamples',
     );
 
-    // Check confirmation criteria
-    if (_samples.length >= _config.minimumVerificationSamples &&
+    final disp = _displacement();
+    final elapsed = _elapsedSinceFirst();
+
+    // Tier 1 (Standard): Sustained highway/suburban speed
+    final standardConfirmed =
+        _samples.length >= _config.minimumVerificationSamples &&
         _consecutiveSpeedSamples >= _config.minimumConsecutiveSpeedSamples &&
-        _displacement() >= _config.minimumDisplacementMeters &&
-        _elapsedSinceFirst() >= _config.minimumElapsedBeforeConfirm) {
-      debugPrint('[GpsVerify] ✅ CONFIRMED — ${_buildConfirmDetail()}');
+        disp >= _config.minimumDisplacementMeters &&
+        elapsed >= _config.minimumElapsedBeforeConfirm;
+
+    // Tier 2 (City): Stop-and-go urban driving with red-light tolerance
+    final cityConfirmed =
+        _samples.length >= _config.minimumVerificationSamples &&
+        _cityMovingSamples >= _config.cityMinimumMovingSamples &&
+        disp >= _config.cityMinimumDisplacementMeters &&
+        elapsed >= _config.cityMinimumElapsedBeforeConfirm;
+
+    // Check confirmation criteria
+    if (standardConfirmed || cityConfirmed) {
+      final tier = standardConfirmed ? 'standard' : 'city';
+      debugPrint('[GpsVerify] ✅ CONFIRMED ($tier) — ${_buildConfirmDetail()}');
       _resolve(
         VerificationResult(
           outcome: VerificationOutcome.confirmed,
           samplesCollected: _samples.length,
           peakSpeedKmh: _peakSpeed(),
-          displacementMeters: _displacement(),
+          displacementMeters: disp,
+          bufferedSamples: List<GpsPoint>.unmodifiable(_samples),
+          reason: tier,
         ),
       );
     }

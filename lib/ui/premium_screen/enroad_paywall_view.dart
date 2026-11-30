@@ -244,56 +244,33 @@ class _EnroadPaywallViewState extends ConsumerState<EnroadPaywallView>
                         child: widget.allowDismiss
                             ? Align(
                                 alignment: Alignment.centerRight,
-                                child: AnimatedBuilder(
-                                  animation: _closeCooldown,
-                                  builder: (context, _) {
-                                    if (!_closeCooldown.isCompleted) {
-                                      return SizedBox(
-                                        width: 32,
-                                        height: 32,
-                                        child: CircularProgressIndicator(
-                                          value: _closeCooldown.value,
-                                          strokeWidth: 2,
-                                          backgroundColor: Colors.white
-                                              .withValues(alpha: 0.12),
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                Colors.white.withValues(
-                                                  alpha: 0.5,
-                                                ),
-                                              ),
-                                        ),
-                                      );
-                                    }
-                                    return GestureDetector(
-                                      onTap: () {
-                                        HapticFeedback.lightImpact();
-                                        widget.onClose();
-                                      },
-                                      behavior: HitTestBehavior.opaque,
-                                      child: Container(
-                                        width: 32,
-                                        height: 32,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: const Color(
-                                            0xFF1C1C1E,
-                                          ).withValues(alpha: 0.9),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.3,
-                                            ),
-                                            width: 1.0,
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 16,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    );
+                                child: GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.lightImpact();
+                                    widget.onClose();
                                   },
+                                  behavior: HitTestBehavior.opaque,
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: const Color(
+                                        0xFF1C1C1E,
+                                      ).withValues(alpha: 0.9),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        width: 1.0,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ),
                               )
                             : const SizedBox.shrink(),

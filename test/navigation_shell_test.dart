@@ -10,7 +10,6 @@ void main() {
       expect(AppRoutes.dashboard, '/');
       expect(AppRoutes.analytics, '/analytics');
       expect(AppRoutes.leaderboard, '/leaderboard');
-      expect(AppRoutes.taxMileage, '/tax-mileage');
       expect(AppRoutes.tripHistory, '/trip-history');
       expect(AppRoutes.tripDetails, '/trip-details');
       expect(AppRoutes.tripReplay, '/trip-replay');

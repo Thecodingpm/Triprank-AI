@@ -4,6 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:trip_pulse_ai/core/analytics/driving_analytics_engine.dart';
+import 'package:trip_pulse_ai/features/trip_recording/data/active_trip_checkpoint_service.dart';
+import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
+import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -159,6 +163,56 @@ class _SplashScreenState extends State<SplashScreen>
     bool setupDone = await profileService.isSetupDone();
     if (!setupDone) {
       setupDone = await profileService.restoreSessionIfNeeded();
+    }
+
+    if (!mounted) return;
+
+    // ── Crash Recovery ────────────────────────────────────────────────────
+    // If the app was killed mid-trip (iOS memory pressure, swipe-kill, etc.)
+    // a checkpoint was periodically saved to disk. Recover it now and save
+    // the partial trip so the user's data isn't lost.
+    if (setupDone) {
+      try {
+        final checkpointService = ActiveTripCheckpointService();
+        final checkpoint = await checkpointService.loadCheckpoint();
+        if (checkpoint != null && mounted) {
+          final age = DateTime.now().difference(checkpoint.startTime);
+          // Only recover if the trip started within the last 2 hours
+          // (matches the watchdog ceiling) and has at least 2 route points.
+          if (age <= const Duration(hours: 2) &&
+              checkpoint.routePoints.length >= 2 &&
+              checkpoint.totalDistanceMeters >= 25.0) {
+            final repo = container.read(tripRepositoryProvider);
+            // Check the trip isn't already saved (e.g. a stale checkpoint)
+            final existing = await repo.getTripById(checkpoint.tripId);
+            if (existing == null) {
+              // Recompute analytics from the saved route points so the
+              // recovered trip shows correct distance and score in history.
+              final engine = DrivingAnalyticsEngine();
+              for (final pt in checkpoint.routePoints) {
+                engine.addGpsPoint(pt);
+              }
+              final analytics = engine.computeAnalytics();
+
+              final recovered = Trip(
+                id: checkpoint.tripId,
+                startTime: checkpoint.startTime,
+                endTime: DateTime.now(),
+                status: TripStatus.completed,
+                startSource: checkpoint.startSource,
+                route: checkpoint.routePoints,
+                events: const [],
+                analytics: analytics,
+              );
+              await repo.insertTrip(recovered);
+            }
+          }
+          // Clear the checkpoint whether we recovered it or it was stale
+          await checkpointService.clearCheckpoint();
+        }
+      } catch (_) {
+        // Recovery is best-effort — never block the user from reaching the app
+      }
     }
 
     if (!mounted) return;

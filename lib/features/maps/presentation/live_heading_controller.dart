@@ -29,14 +29,18 @@ class LiveHeadingController {
   }
 
   /// Time constant of the compass low-pass (seconds). Lower = snappier.
-  static const double _compassTau = 0.10;
+  static const double _compassTau = 0.18;
 
   /// Time constant of the per-frame display ease (seconds).
   static const double _displayTau = 0.08;
 
   /// While (almost) stationary, compass changes smaller than this are ignored
-  /// so the pointer does not shiver from magnetometer noise.
-  static const double _stationaryDeadbandDeg = 1.5;
+  /// so the pointer does not shiver from magnetometer noise. A dashboard- or
+  /// console-mounted phone commonly sees 5-15 degrees of drift from the
+  /// car's own metal/engine/speakers even when genuinely motionless, so a
+  /// deadband much tighter than that (the previous 1.5 degrees) lets most of
+  /// that interference through as if it were real rotation.
+  static const double _stationaryDeadbandDeg = 6.0;
 
   /// Smoothed fused heading in degrees (0 = true north, clockwise).
   final ValueNotifier<double> heading = ValueNotifier<double>(0);

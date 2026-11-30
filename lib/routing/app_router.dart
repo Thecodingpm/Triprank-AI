@@ -69,7 +69,6 @@ class AppRoutes {
   static const friends = '/friends';
   static const friendProfile = '/friend-profile';
   static const you = '/you';
-  static const taxMileage = '/tax-mileage';
 }
 
 // Protected routes that require completed setup

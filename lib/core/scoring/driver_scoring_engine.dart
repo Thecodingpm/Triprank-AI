@@ -210,4 +210,7 @@ class DriverScoringEngine {
     if (score >= 50) return 'D';
     return 'F';
   }
+
+  /// Public helper — converts a 0–100 score to a letter grade string.
+  static String gradeForScore(double score) => _scoreToGrade(score);
 }

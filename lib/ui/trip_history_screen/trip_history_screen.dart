@@ -91,9 +91,14 @@ class TripHistoryScreen extends ConsumerWidget {
                                 state.trips.length + (state.hasMore ? 1 : 0),
                             itemBuilder: (_, i) {
                               if (i == state.trips.length) {
-                                ref
-                                    .read(tripHistoryProvider.notifier)
-                                    .loadMore();
+                                // Defer the loadMore call outside the build
+                                // phase to avoid calling setState/provider
+                                // during a build.
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => ref
+                                      .read(tripHistoryProvider.notifier)
+                                      .loadMore(),
+                                );
                                 return const Padding(
                                   padding: EdgeInsets.all(24),
                                   child: Center(

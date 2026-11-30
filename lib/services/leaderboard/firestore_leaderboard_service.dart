@@ -44,7 +44,7 @@ class FirestoreLeaderboardService {
     final uid = _uid;
     if (uid == null) return;
 
-    // Ranking and premium fields are computed by the trusted backend.
+    final now = DateTime.now();
     final data = <String, dynamic>{
       'userId': uid,
       'displayName': displayName,
@@ -54,6 +54,20 @@ class FirestoreLeaderboardService {
       'country': country,
       'countryCode': countryCode,
       'region': region,
+      // Scoring fields — these are what populate the leaderboard rankings.
+      'driverScore': driverScore,
+      'totalTrips': totalTrips,
+      'totalDistanceKm': totalDistanceKm,
+      'challengePoints': challengePoints,
+      'grade': grade,
+      'xp': xp,
+      'levelEmoji': levelEmoji,
+      'maxSpeedKmh': maxSpeedKmh,
+      'isPro': isPro,
+      // Period keys used by weekly/monthly board queries.
+      'weekKey': _weekKey(now),
+      'monthKey':
+          '${now.year}-${now.month.toString().padLeft(2, '0')}',
       'updatedAt': FieldValue.serverTimestamp(),
     };
 

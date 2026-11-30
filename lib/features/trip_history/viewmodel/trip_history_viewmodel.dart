@@ -79,6 +79,7 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
   Future<void> loadMore() async {
     if (state.isLoading || !state.hasMore) return;
     if (!mounted) return;
+    // Set loading immediately before any await to prevent concurrent calls
     state = state.copyWith(isLoading: true);
 
     try {
@@ -116,5 +117,16 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
 final tripHistoryProvider =
     StateNotifierProvider<TripHistoryViewModel, TripHistoryState>((ref) {
       ref.watch(tripRepositoryProvider);
-      return TripHistoryViewModel(ref);
+      final notifier = TripHistoryViewModel(ref);
+      // Refresh history whenever a recording session ends (goes back to idle).
+      // This ensures a newly saved trip appears immediately without pull-to-refresh.
+      ref.listen(tripRecordingProvider.select((s) => s.status), (
+        previous,
+        next,
+      ) {
+        if (previous != RecordingState.idle && next == RecordingState.idle) {
+          notifier.refresh();
+        }
+      });
+      return notifier;
     });

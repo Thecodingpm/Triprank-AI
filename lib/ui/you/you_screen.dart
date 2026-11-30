@@ -341,7 +341,6 @@ class _MenuItem extends StatelessWidget {
   final String label;
   final String? subtitle;
   final VoidCallback onTap;
-  final bool isAccent;
   final bool isGold;
 
   const _MenuItem({
@@ -349,17 +348,12 @@ class _MenuItem extends StatelessWidget {
     required this.label,
     this.subtitle,
     required this.onTap,
-    this.isAccent = false,
     this.isGold = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final accentColor = isGold
-        ? const Color(0xFFFFB800)
-        : isAccent
-        ? const Color(0xFFFFB800)
-        : null;
+    final accentColor = isGold ? const Color(0xFFFFB800) : null;
 
     return GestureDetector(
       onTap: onTap,

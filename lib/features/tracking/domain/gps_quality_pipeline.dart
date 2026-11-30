@@ -409,17 +409,31 @@ class GpsQualityPipeline {
           )
         : 0.0;
 
+    // When platform speed is unavailable (e.g. simulator via xcrun simctl),
+    // derive speed from raw position delta so the stationary lock can still
+    // release. Without this, trustedSpeed stays near-zero (Kalman smooths
+    // hard when plausiblyMoving=false) and the lock never releases.
+    final dtSeconds = (_prev != null)
+        ? raw.timestamp.difference(_prev!.timestamp).inMilliseconds / 1000.0
+        : 1.0;
+    final rawDeltaSpeedKmh = (rawSpeed != null && rawSpeed > 0)
+        ? rawSpeed * 3.6
+        : (dtSeconds > 0 ? (rawIncrement / dtSeconds) * 3.6 : 0.0);
+
     // Movement candidate requirements (B3):
-    // - trusted speed >= exit speed threshold (~3.5 km/h)
-    // - horizontal accuracy <= max accuracy (~35m)
+    // - speed >= exit speed threshold (~3.5 km/h) — from platform OR delta
+    // - horizontal accuracy <= max accuracy
     // - meaningful displacement (or on first sample, plausible platform speed >= threshold)
     final hasDisplacement = _prev == null
-        ? (rawSpeed != null &&
-              rawSpeed * 3.6 >= _cfg.stationaryLockExitSpeedKmh)
+        ? rawDeltaSpeedKmh >= _cfg.stationaryLockExitSpeedKmh
         : rawIncrement >= _cfg.stationaryLockMinDisplacementMeters;
 
+    final effectiveSpeedKmh = rawDeltaSpeedKmh > trustedSpeedKmh
+        ? rawDeltaSpeedKmh
+        : trustedSpeedKmh;
+
     final isCandidateMovingSample =
-        trustedSpeedKmh >= _cfg.stationaryLockExitSpeedKmh &&
+        effectiveSpeedKmh >= _cfg.stationaryLockExitSpeedKmh &&
         raw.horizontalAccuracyMeters <= _cfg.stationaryLockMaxAccuracyMeters &&
         hasDisplacement;
 
@@ -427,10 +441,14 @@ class GpsQualityPipeline {
       if (isCandidateMovingSample) {
         _consecutiveMovingSamples++;
         _consecutiveStationarySamples = 0;
-        // Require consecutive valid moving samples to release stationary lock (B3)
-        // or immediately release if speed is clearly vehicular (>= 15 km/h)
-        if (_consecutiveMovingSamples >= _cfg.stationaryLockExitSamples ||
-            trustedSpeedKmh >= 15.0) {
+        // Require consecutive valid moving samples to release stationary lock
+        // (B3). A single-sample bypass for "clearly vehicular" speed used to
+        // live here, but one stray noisy fix misread as a burst of speed is
+        // all it takes to trip it — exactly the rare "sits still for a long
+        // time, then jumps once" bug. Real driving clears the normal
+        // consecutive-sample bar within a second or two anyway, so there is
+        // no real responsiveness cost to requiring it every time.
+        if (_consecutiveMovingSamples >= _cfg.stationaryLockExitSamples) {
           _stationaryLocked = false;
           _hasExitedStationaryLock = true;
           // These candidate samples just proved themselves to be real
@@ -481,7 +499,16 @@ class GpsQualityPipeline {
       final drift = (anchorLat == null || anchorLon == null)
           ? double.infinity
           : _haversine(anchorLat, anchorLon, filteredLat, filteredLon);
-      final betterFix = raw.horizontalAccuracyMeters < _anchorAccuracyM * 0.7;
+      // Only a *genuinely* better fix re-anchors, and only while the anchor
+      // itself still has room to improve. Reported GPS accuracy fluctuates
+      // continuously even sitting still (it is not a one-time "still
+      // acquiring satellites" number), so without the second condition this
+      // would keep re-triggering throughout an entire stationary period —
+      // each time nudging the dot — long after the anchor was already good
+      // enough that any further "improvement" is itself just noise.
+      final betterFix =
+          _anchorAccuracyM > _cfg.preferredAccuracyMeters &&
+          raw.horizontalAccuracyMeters < _anchorAccuracyM * 0.7;
       if (drift > _cfg.stationaryDistanceDeadbandMeters || betterFix) {
         _anchorLat = filteredLat;
         _anchorLon = filteredLon;
@@ -519,8 +546,13 @@ class GpsQualityPipeline {
     if (_stationaryLocked) {
       _displaySpeedMps = 0.0;
     } else {
+      // Use the higher of trusted or delta speed for display — prevents
+      // showing 0 km/h when platform speed is unavailable (e.g. simulator)
+      final speedForDisplay = trustedSpeed > 0
+          ? trustedSpeed
+          : (effectiveSpeedKmh / 3.6);
       _displaySpeedMps =
-          _cfg.displaySpeedEmaAlpha * trustedSpeed +
+          _cfg.displaySpeedEmaAlpha * speedForDisplay +
           (1 - _cfg.displaySpeedEmaAlpha) * _displaySpeedMps;
       if (_displaySpeedMps * 3.6 < 1.0) {
         _displaySpeedMps = 0.0;
@@ -617,11 +649,19 @@ class GpsQualityPipeline {
     if (_prev != null && raw.timestamp.isBefore(_prev!.timestamp)) {
       return GpsRejectionReason.staleTimestamp;
     }
-    // Wall-clock staleness check (when clock is provided or live tracking)
+    // Wall-clock staleness check (when clock is provided or live tracking).
+    // Skip this check when timestamps are clearly from a simulation/replay
+    // scenario — the simulator (xcrun simctl) replays GPX files with their
+    // original timestamps, which may be hours or days old. We detect this by
+    // checking if the timestamp is unrealistically far in the past: if it's
+    // more than 24 hours old the check is skipped (simulation mode), otherwise
+    // the normal 30-second staleness window applies.
     if (_clock != null) {
       final now = _clock();
       final staleness = now.difference(raw.timestamp).abs();
-      if (staleness > _cfg.maxTimestampStaleness) {
+      // If the point is more than 24 h old, it's a replay/simulation — don't reject
+      final isSimulationReplay = staleness > const Duration(hours: 24);
+      if (!isSimulationReplay && staleness > _cfg.maxTimestampStaleness) {
         return GpsRejectionReason.staleTimestamp;
       }
     }
@@ -811,13 +851,17 @@ class GpsQualityPipeline {
     required DateTime timestamp,
     required bool isStationary,
   }) {
-    // Always persist first point
-    if (_lastPersistedRoutePoint == null) return true;
-
-    // While stationary, do NOT persist new route points (prevents spiderweb route)!
+    // While stationary, do NOT persist new route points (prevents spiderweb
+    // route)! This has to come before the "first point" rule below: a trip
+    // that starts while parked must not draw a line from its very first,
+    // least-stabilized fix (taken before the stationary anchor has locked
+    // on) to wherever the anchor eventually settles.
     if (isStationary) {
       return false;
     }
+
+    // First point once genuinely moving: persist unconditionally.
+    if (_lastPersistedRoutePoint == null) return true;
 
     final lastP = _lastPersistedRoutePoint!;
     final distFromLast = _haversine(

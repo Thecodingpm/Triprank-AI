@@ -26,6 +26,7 @@ class Trip extends Equatable {
   final int schemaVersion; // 1 = legacy, 2 = V2 storage model
   final String startSource; // 'manual' | 'autoDetected'
   final String? driveTogetherSessionId;
+  final String? notes;
 
   const Trip({
     required this.id,
@@ -46,6 +47,7 @@ class Trip extends Equatable {
     this.schemaVersion = 2,
     this.startSource = 'manual',
     this.driveTogetherSessionId,
+    this.notes,
   });
 
   bool get isBusiness => category.toLowerCase() == 'business';
@@ -69,6 +71,7 @@ class Trip extends Equatable {
     int? schemaVersion,
     String? startSource,
     String? driveTogetherSessionId,
+    String? notes,
   }) {
     return Trip(
       id: id ?? this.id,
@@ -91,6 +94,7 @@ class Trip extends Equatable {
       startSource: startSource ?? this.startSource,
       driveTogetherSessionId:
           driveTogetherSessionId ?? this.driveTogetherSessionId,
+      notes: notes ?? this.notes,
     );
   }
 
@@ -124,6 +128,7 @@ class Trip extends Equatable {
     'schemaVersion': schemaVersion,
     'startSource': startSource,
     'driveTogetherSessionId': driveTogetherSessionId,
+    'notes': notes,
   };
 
   /// Cloud representation: maintains 100% backward-compatibility with Firestore
@@ -184,6 +189,7 @@ class Trip extends Equatable {
       schemaVersion: map['schemaVersion'] as int? ?? 1,
       startSource: map['startSource'] as String? ?? 'manual',
       driveTogetherSessionId: map['driveTogetherSessionId'] as String?,
+      notes: map['notes'] as String?,
     );
   }
 
@@ -193,6 +199,10 @@ class Trip extends Equatable {
     startTime,
     endTime,
     status,
+    name,
+    startAddress,
+    endAddress,
+    analytics,
     category,
     purpose,
     routeCompressionVersion,
@@ -201,5 +211,6 @@ class Trip extends Equatable {
     schemaVersion,
     startSource,
     driveTogetherSessionId,
+    notes,
   ];
 }

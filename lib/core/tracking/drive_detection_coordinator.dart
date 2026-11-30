@@ -19,6 +19,8 @@ import '../tracking/drive_activity_event.dart';
 import '../tracking/native_drive_activity_service.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_detection_config.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_lifecycle_controller.dart';
+import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart'
+    show RecordingState, TripRecordingState, tripRecordingProvider;
 
 export '../tracking/drive_activity_event.dart';
 export '../tracking/native_drive_activity_service.dart'
@@ -33,6 +35,10 @@ class DriveDetectionCoordinator {
 
   bool _nativeActive = false;
   bool _fsmActive = false;
+
+  /// Subscription used to watch trip recording state changes so we can
+  /// plant/clear the wake geofence at the right moments.
+  ProviderSubscription<TripRecordingState>? _recordingStateSub;
 
   Stream<DriveActivityEvent> get nativeEvents =>
       _ref.read(nativeDriveActivityServiceProvider).events;
@@ -92,8 +98,43 @@ class DriveDetectionCoordinator {
     // Wire native event stream directly into the FSM.
     controller.start(nativeEvents);
 
+    // -------------------------------------------------------------------------
+    // Automatic 150m wake geofence
+    // Plant a wake geofence immediately (we are idle, parked).
+    // Keep it in sync whenever recording state changes:
+    //   idle/saving → plant (car is parked, arm the geofence)
+    //   recording   → clear (car is moving, geofence not needed)
+    // -------------------------------------------------------------------------
+    final nativeService = _ref.read(nativeDriveActivityServiceProvider);
+
+    // Plant now if not already recording.
+    final currentState = _ref.read(tripRecordingProvider);
+    if (currentState.status != RecordingState.recording) {
+      await nativeService.plantWakeGeofence();
+    }
+
+    // Watch future state transitions.
+    _recordingStateSub = _ref.listen<TripRecordingState>(
+      tripRecordingProvider,
+      (previous, next) async {
+        final wasRecording = previous?.status == RecordingState.recording;
+        final isRecording = next.status == RecordingState.recording;
+
+        if (!wasRecording && isRecording) {
+          // Trip just started — clear geofence (car moving, no need for it).
+          await nativeService.clearWakeGeofence();
+          debugPrint('[DriveCoordinator] Trip started — wake geofence cleared.');
+        } else if (wasRecording && !isRecording) {
+          // Trip just ended / idle — plant geofence (car parked).
+          await nativeService.plantWakeGeofence();
+          debugPrint('[DriveCoordinator] Trip ended — wake geofence planted.');
+        }
+      },
+      fireImmediately: false,
+    );
+
     _fsmActive = true;
-    debugPrint('[DriveCoordinator] Auto-trip FSM ACTIVE.');
+    debugPrint('[DriveCoordinator] Auto-trip FSM ACTIVE + wake geofence armed.');
   }
 
   double? _rcDouble(FirebaseRemoteConfig rc, String key) {
@@ -115,6 +156,8 @@ class DriveDetectionCoordinator {
   }
 
   Future<void> dispose() async {
+    _recordingStateSub?.close();
+    _recordingStateSub = null;
     if (_nativeActive) {
       await _ref.read(nativeDriveActivityServiceProvider).stop();
     }

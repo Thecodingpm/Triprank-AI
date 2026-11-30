@@ -1132,8 +1132,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     try {
       final prefs = await SharedPreferences.getInstance();
       final pinType = prefs.getString('user_map_pin_type');
-      if (pinType == null || pinType == 'wheelz_puck' || pinType == 'default') {
-        await _applyWheelzLocationPuck();
+      if (pinType == null || pinType == 'minimal_puck' || pinType == 'default') {
+        await _applyPrecisionLocationPuck();
         return;
       }
       final avatarId = prefs.getString('user_avatar_id') ?? 'img1';
@@ -1148,7 +1148,7 @@ class MapboxTripMapAdapter implements ITripMapController {
       });
     } catch (e) {
       debugPrint('[Mapbox] _loadAndApplySavedPinIdentity note: $e');
-      await _applyWheelzLocationPuck();
+      await _applyPrecisionLocationPuck();
     }
   }
 
@@ -1157,13 +1157,13 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (_theme.useNavigationPointer) return;
     try {
       final pinType = identity['pinType'];
-      if (pinType == null || pinType == 'wheelz_puck' || pinType == 'default') {
-        await _applyWheelzLocationPuck();
+      if (pinType == null || pinType == 'minimal_puck' || pinType == 'default') {
+        await _applyPrecisionLocationPuck();
         return;
       }
       final bytes = await MapPuckImageGenerator.generatePuckBytes(identity);
       final coneBytes =
-          await MapPuckImageGenerator.generateWheelzStyleConeBytes();
+          await MapPuckImageGenerator.generateMinimalPuckConeBytes();
       _customPuckBytes = bytes;
       _customConeBytes = coneBytes;
       if (!isReady || _mapboxMap == null) return;
@@ -1193,7 +1193,7 @@ class MapboxTripMapAdapter implements ITripMapController {
   }
 
   Future<void> _applyNavigationPointer() async {
-    await _applyWheelzLocationPuck();
+    await _applyPrecisionLocationPuck();
   }
 
   DateTime _lastPuckBearingPush = DateTime.fromMillisecondsSinceEpoch(0);
@@ -1252,9 +1252,9 @@ class MapboxTripMapAdapter implements ITripMapController {
   Future<void> _pushPuckBearing(double headingDeg) async {
     try {
       final dotBytes = _customPuckBytes ??=
-          await MapPuckImageGenerator.generateWheelzStyleDotBytes();
+          await MapPuckImageGenerator.generateMinimalPuckDotBytes();
       final coneBytes =
-          await MapPuckImageGenerator.generateWheelzStyleConeBytes(
+          await MapPuckImageGenerator.generateMinimalPuckConeBytes(
             headingDeg: headingDeg,
           );
       _customConeBytes = coneBytes;
@@ -1280,12 +1280,12 @@ class MapboxTripMapAdapter implements ITripMapController {
     }
   }
 
-  Future<void> _applyWheelzLocationPuck() async {
+  Future<void> _applyPrecisionLocationPuck() async {
     try {
       final dotBytes =
-          await MapPuckImageGenerator.generateWheelzStyleDotBytes();
+          await MapPuckImageGenerator.generateMinimalPuckDotBytes();
       final coneBytes =
-          await MapPuckImageGenerator.generateWheelzStyleConeBytes();
+          await MapPuckImageGenerator.generateMinimalPuckConeBytes();
       _customPuckBytes = dotBytes;
       _customConeBytes = coneBytes;
       if (!isReady || _mapboxMap == null) return;
@@ -1307,10 +1307,10 @@ class MapboxTripMapAdapter implements ITripMapController {
         ),
       );
       debugPrint(
-        '[Mapbox] location puck configured with Wheelz-style dot and bearing cone',
+        '[Mapbox] location puck configured with precision dot and bearing cone',
       );
     } catch (e) {
-      debugPrint('[Mapbox] _applyWheelzLocationPuck error: $e');
+      debugPrint('[Mapbox] _applyPrecisionLocationPuck error: $e');
     }
   }
 }

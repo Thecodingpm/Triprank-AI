@@ -117,7 +117,7 @@ class DriverScoreViewModel extends StateNotifier<DriverScoreState> {
 
       final weekTrips = await repo.getTripsBetween(weekAgo, now);
       final monthTrips = await repo.getTripsBetween(monthAgo, now);
-      final allTrips = await repo.getAllTrips();
+      final allTrips = await repo.getAllTrips(includeRoute: false);
 
       // ── Real totalTrips from actual completed trips ──
       final realTotalTrips = allTrips.length;
@@ -171,8 +171,8 @@ class DriverScoreViewModel extends StateNotifier<DriverScoreState> {
 
       // ── All-time personal best top speed (capped at 280 to filter GPS glitches) ──
       final maxSpeedKmh = analyticsList
-          .map((a) => a.maxSpeedKmh)
-          .fold(0.0, (best, s) => s > best ? s : best)
+          .map((a) => (a.maxSpeedKmh as num).toDouble())
+          .fold<double>(0.0, (best, s) => s > best ? s : best)
           .clamp(0.0, 280.0);
 
       if (!mounted) return;

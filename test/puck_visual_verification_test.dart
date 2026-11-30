@@ -7,21 +7,21 @@ import 'package:trip_pulse_ai/features/maps/presentation/map_puck_image_generato
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Generate Wheelz-style puck dot, cone, and composite PNG bytes', () async {
+  test('Generate precision puck dot, cone, and composite PNG bytes', () async {
     MapPuckImageGenerator.clearCache();
 
-    final dotBytes = await MapPuckImageGenerator.generateWheelzStyleDotBytes();
+    final dotBytes = await MapPuckImageGenerator.generateMinimalPuckDotBytes();
     expect(dotBytes, isNotNull);
     expect(dotBytes.length, greaterThan(200));
     // Verify PNG signature (0x89 0x50 0x4E 0x47)
     expect(dotBytes.sublist(0, 4), equals([0x89, 0x50, 0x4E, 0x47]));
 
-    final coneBytes = await MapPuckImageGenerator.generateWheelzStyleConeBytes();
+    final coneBytes = await MapPuckImageGenerator.generateMinimalPuckConeBytes();
     expect(coneBytes, isNotNull);
     expect(coneBytes.length, greaterThan(200));
     expect(coneBytes.sublist(0, 4), equals([0x89, 0x50, 0x4E, 0x47]));
 
-    final compositeBytes = await MapPuckImageGenerator.generateWheelzCompositePuckBytes();
+    final compositeBytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes();
     expect(compositeBytes, isNotNull);
     expect(compositeBytes.length, greaterThan(200));
     expect(compositeBytes.sublist(0, 4), equals([0x89, 0x50, 0x4E, 0x47]));
@@ -31,9 +31,9 @@ void main() {
     if (!scratchDir.existsSync()) {
       scratchDir.createSync(recursive: true);
     }
-    File('${scratchDir.path}/generated_wheelz_dot.png').writeAsBytesSync(dotBytes);
-    File('${scratchDir.path}/generated_wheelz_cone.png').writeAsBytesSync(coneBytes);
-    File('${scratchDir.path}/generated_wheelz_composite.png').writeAsBytesSync(compositeBytes);
+    File('${scratchDir.path}/generated_puck_dot.png').writeAsBytesSync(dotBytes);
+    File('${scratchDir.path}/generated_puck_cone.png').writeAsBytesSync(coneBytes);
+    File('${scratchDir.path}/generated_puck_composite.png').writeAsBytesSync(compositeBytes);
 
     // Also render on dark automotive map background (#151821)
     final darkRecorder = ui.PictureRecorder();
@@ -47,7 +47,7 @@ void main() {
     darkCanvas.drawImage(compFrame.image, Offset.zero, Paint());
     final darkImg = await darkRecorder.endRecording().toImage(256, 256);
     final darkByteData = await darkImg.toByteData(format: ui.ImageByteFormat.png);
-    File('${scratchDir.path}/generated_wheelz_on_dark_map.png')
+    File('${scratchDir.path}/generated_puck_on_dark_map.png')
         .writeAsBytesSync(darkByteData!.buffer.asUint8List());
   });
 }

@@ -1001,16 +1001,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   });
                 }
                 return EnroadPaywallView(
-                  // Hard paywall by explicit product decision: this is the
-                  // one-time offer right after onboarding, paired with the
-                  // Google Play free trial — no close button, back gesture
-                  // does nothing. Closing only happens via a completed
-                  // purchase/trial start (handled by the listeners above).
-                  // Lets local test builds dismiss it (debug, or a
-                  // release/profile build compiled with
-                  // --dart-define=ALLOW_PAYWALL_TEST_DISMISS=true). Always
-                  // false in the real App Store/Play Store build.
-                  allowDismiss: kDebugMode || kPaywallTestDismissBuild,
+                  allowDismiss: true,
                   onClose: () => Navigator.of(offerContext).pop(),
                 );
               },

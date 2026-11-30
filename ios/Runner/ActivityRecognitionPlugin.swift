@@ -1,4 +1,5 @@
 import Flutter
+import CoreLocation
 import CoreMotion
 import UIKit
 
@@ -20,7 +21,9 @@ import UIKit
  *
  * Confidence threshold to emit "inVehicle" (not "uncertain"): 75
  */
-public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
+public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CLLocationManagerDelegate {
+
+    public static let shared = ActivityRecognitionPlugin()
 
     // -------------------------------------------------------------------------
     // Constants
@@ -28,6 +31,8 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
 
     private static let methodChannelName = "com.trippulse.triprank/activity_detection"
     private static let eventChannelName  = "com.trippulse.triprank/activity_detection_events"
+    private static let wakeGeofenceId    = "com.triprank.geofence.wake"
+    private static let wakeGeofenceRadius: CLLocationDistance = 150.0
     private static let confidenceThreshold = 75
 
     // -------------------------------------------------------------------------
@@ -35,15 +40,24 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     // -------------------------------------------------------------------------
 
     private let activityManager = CMMotionActivityManager()
+    private let locationManager = CLLocationManager()
     private var eventSink: FlutterEventSink?
+    private var pendingWakePayload: [String: Any]?
     private var isRunning = false
+
+    private override init() {
+        super.init()
+        locationManager.delegate = self
+        locationManager.allowsBackgroundLocationUpdates = true
+        locationManager.pausesLocationUpdatesAutomatically = false
+    }
 
     // -------------------------------------------------------------------------
     // Plugin registration
     // -------------------------------------------------------------------------
 
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let plugin = ActivityRecognitionPlugin()
+        let plugin = ActivityRecognitionPlugin.shared
 
         let methodChannel = FlutterMethodChannel(
             name: methodChannelName,
@@ -70,6 +84,12 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
             handleStart(result: result)
         case "stopActivityRecognition":
             handleStop(result: result)
+        case "plantWakeGeofence":
+            plantWakeGeofence()
+            result(nil)
+        case "clearWakeGeofence":
+            clearWakeGeofences()
+            result(nil)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -115,7 +135,8 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         }
 
         isRunning = true
-        print("[NativeActivity] CMMotionActivityManager started")
+        plantWakeGeofence()
+        print("[NativeActivity] CMMotionActivityManager started + wake geofence armed")
         result(nil)
     }
 
@@ -138,6 +159,11 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
                          eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         eventSink = events
         print("[NativeActivity] EventChannel: Dart subscribed")
+        if let pending = pendingWakePayload {
+            pendingWakePayload = nil
+            events(pending)
+            print("[NativeActivity] Delivered queued background wake event")
+        }
         return nil
     }
 
@@ -183,6 +209,88 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         case .medium: return 55
         case .low:    return 25
         @unknown default: return 0
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Terminated-App Background Wake-Up (150m Geofence + SLC)
+    // -------------------------------------------------------------------------
+
+    /// Called from AppDelegate when iOS relaunches a terminated app due to
+    /// a location/geofence event (`UIApplication.LaunchOptionsKey.location`).
+    public func handleBackgroundLocationLaunch() {
+        print("[NativeActivity] Cold launch via iOS background location wake")
+        startActivityUpdatesIfNeeded()
+        emitOrQueueWakeEvent()
+    }
+
+    public func plantWakeGeofence() {
+        let status = locationManager.authorizationStatus
+        guard status == .authorizedAlways else { return }
+
+        locationManager.startMonitoringSignificantLocationChanges()
+
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self),
+              let current = locationManager.location else {
+            return
+        }
+
+        clearWakeGeofences()
+
+        let wakeRegion = CLCircularRegion(
+            center: current.coordinate,
+            radius: ActivityRecognitionPlugin.wakeGeofenceRadius,
+            identifier: ActivityRecognitionPlugin.wakeGeofenceId
+        )
+        wakeRegion.notifyOnExit = true
+        wakeRegion.notifyOnEntry = false
+        locationManager.startMonitoring(for: wakeRegion)
+        print("[NativeActivity] Planted 150m wake geofence at \(current.coordinate)")
+    }
+
+    public func clearWakeGeofences() {
+        for region in locationManager.monitoredRegions {
+            if region.identifier == ActivityRecognitionPlugin.wakeGeofenceId {
+                locationManager.stopMonitoring(for: region)
+            }
+        }
+    }
+
+    private func startActivityUpdatesIfNeeded() {
+        guard !isRunning, CMMotionActivityManager.isActivityAvailable() else { return }
+        activityManager.startActivityUpdates(to: .main) { [weak self] activity in
+            guard let self = self, let activity = activity else { return }
+            self.handleActivity(activity)
+        }
+        isRunning = true
+    }
+
+    private func emitOrQueueWakeEvent() {
+        let payload: [String: Any] = [
+            "type": "inVehicle",
+            "confidence": 85,
+            "timestamp": Int(Date().timeIntervalSince1970 * 1000)
+        ]
+        if let sink = eventSink {
+            sink(payload)
+        } else {
+            pendingWakePayload = payload
+        }
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        if region.identifier == ActivityRecognitionPlugin.wakeGeofenceId {
+            print("[NativeActivity] Exited wake geofence — waking drive detection")
+            clearWakeGeofences()
+            startActivityUpdatesIfNeeded()
+            emitOrQueueWakeEvent()
+        }
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        // Significant location change wake-up: re-arm activity updates if needed
+        if !isRunning {
+            startActivityUpdatesIfNeeded()
         }
     }
 }

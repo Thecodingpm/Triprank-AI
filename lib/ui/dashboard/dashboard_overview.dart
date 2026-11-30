@@ -428,6 +428,9 @@ class _ScoreTrend extends CustomPainter {
   const _ScoreTrend(this.scores);
   @override
   void paint(Canvas canvas, Size size) {
+    // Need at least 2 points to draw a line; division by (length-1) below
+    // would produce NaN/Infinity with a single score.
+    if (scores.length < 2) return;
     final low = scores.reduce((a, b) => a < b ? a : b);
     final high = scores.reduce((a, b) => a > b ? a : b);
     final spread = (high - low).clamp(10.0, 100.0);

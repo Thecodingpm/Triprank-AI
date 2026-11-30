@@ -15,8 +15,10 @@ import 'package:trip_pulse_ai/services/review/app_review_service.dart';
 import 'package:trip_pulse_ai/services/automatic_trips/automatic_trips_prompt.dart';
 
 import 'widgets/trip_share_sheet.dart';
+import 'package:trip_pulse_ai/core/scoring/driver_scoring_engine.dart';
 import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_preview_map_style.dart';
+import 'package:trip_pulse_ai/features/maps/data/route_map_matching_service.dart';
 
 /// A factual, share-first summary of a completed drive.
 class TripRecapScreen extends ConsumerStatefulWidget {
@@ -31,6 +33,7 @@ class TripRecapScreen extends ConsumerStatefulWidget {
 
 class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
   Trip? _trip;
+  List<MapCoordinate>? _snappedRoute;
   bool _isLoading = true;
   bool _isRouteLoading = false;
   String? _errorMessage;
@@ -48,7 +51,11 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       _trip = widget.initialTrip;
       _isLoading = false;
       if (mounted) setState(() {});
-      if (_trip!.route.isEmpty) _fetchRouteLazily();
+      if (_trip!.route.isEmpty) {
+        _fetchRouteLazily();
+      } else {
+        _snapRouteToRoads(_trip!);
+      }
       _maybePromptReview();
       return;
     }
@@ -62,7 +69,13 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         _isLoading = false;
         if (fetched == null) _errorMessage = 'Trip not found';
       });
-      if (fetched != null && fetched.route.isEmpty) _fetchRouteLazily();
+      if (fetched != null) {
+        if (fetched.route.isEmpty) {
+          _fetchRouteLazily();
+        } else {
+          _snapRouteToRoads(fetched);
+        }
+      }
       _maybePromptReview();
     } catch (_) {
       if (!mounted) return;
@@ -85,10 +98,29 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         if (refreshed != null && refreshed.route.isNotEmpty) _trip = refreshed;
         _isRouteLoading = false;
       });
+      if (refreshed != null && refreshed.route.isNotEmpty) {
+        _snapRouteToRoads(refreshed);
+      }
       _fitMapRoute();
     } catch (_) {
       if (mounted) setState(() => _isRouteLoading = false);
     }
+  }
+
+  Future<void> _snapRouteToRoads(Trip trip) async {
+    if (trip.route.length < 2) return;
+    final rawCoords = trip.route
+        .map((p) => MapCoordinate(p.latitude, p.longitude))
+        .toList();
+    final snapped = await RouteMapMatchingService.instance.snapToRoad(
+      tripId: trip.id,
+      rawRoute: rawCoords,
+    );
+    if (!mounted || identical(snapped, rawCoords)) return;
+    // Guard against an empty result from a failed map-matching call — using
+    // an empty route would render a blank map tile.
+    if (snapped.isEmpty) return;
+    setState(() => _snappedRoute = snapped);
   }
 
   void _maybePromptReview() {
@@ -236,6 +268,8 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         : analytics?.totalDistanceKm ?? 0;
     final maxSpeed = analytics?.maxSpeedKmh ?? _maxRouteSpeed(trip);
     final minSpeed = _minMovingRouteSpeed(trip);
+    final score = analytics?.overallScore;
+    final grade = score != null ? DriverScoringEngine.gradeForScore(score) : null;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 20),
       decoration: BoxDecoration(
@@ -279,6 +313,27 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
               ),
             ],
           ),
+          if (score != null) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Divider(height: 1, color: Color(0xFF27272A)),
+            ),
+            Row(
+              children: [
+                _Stat(
+                  label: 'DRIVER SCORE',
+                  value: score.round().toString(),
+                  unit: 'pts',
+                ),
+                const _Divider(),
+                _Stat(
+                  label: 'GRADE',
+                  value: grade ?? '—',
+                  unit: '',
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -325,26 +380,38 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       ),
       child: Stack(
         children: [
-          TripMapView(
-            route: trip.route
-                .map((point) => MapCoordinate(point.latitude, point.longitude))
-                .toList(),
-            // Green / amber / red by speed (slow / medium / fast).
-            routePointColors: RouteVisualization.pointColors(trip),
-            cameraMode: MapCameraMode.free,
-            theme: const TripMapTheme(
-              routeColor: Color(0xFFE8E8E8),
-              routeWidth: 4,
-              routeGlowWidth: 0,
-              outerRouteColor: Color(0xB3000000),
-              outerRouteWidth: 7,
-              startMarkerColor: Color(0xFFE8E8E8),
-              endMarkerColor: TripPreviewMapStyle.amberAccent,
-              vehicleColor: Color(0xFF1687FF),
-              showLocationPuck: false,
-            ),
-            showStartEndMarkers: true,
-            onMapReady: _onMapReady,
+          Builder(
+            builder: (context) {
+              final rawCoords = trip.route
+                  .map((point) => MapCoordinate(point.latitude, point.longitude))
+                  .toList();
+              final displayRoute = _snappedRoute ?? rawCoords;
+              final rawColors = RouteVisualization.pointColors(trip);
+              final displayColors =
+                  RouteMapMatchingService.mapColorsToSnappedRoute(
+                    rawColors: rawColors,
+                    snappedLength: displayRoute.length,
+                  );
+              return TripMapView(
+                route: displayRoute,
+                // Green / amber / red by speed (slow / medium / fast).
+                routePointColors: displayColors,
+                cameraMode: MapCameraMode.free,
+                theme: const TripMapTheme(
+                  routeColor: Color(0xFFE8E8E8),
+                  routeWidth: 4,
+                  routeGlowWidth: 0,
+                  outerRouteColor: Color(0xB3000000),
+                  outerRouteWidth: 7,
+                  startMarkerColor: Color(0xFFE8E8E8),
+                  endMarkerColor: TripPreviewMapStyle.amberAccent,
+                  vehicleColor: Color(0xFF1687FF),
+                  showLocationPuck: false,
+                ),
+                showStartEndMarkers: true,
+                onMapReady: _onMapReady,
+              );
+            },
           ),
           Positioned(
             right: 12,
@@ -383,7 +450,8 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
     for (final point in trip.route) {
       if (point.speedKmh > result) result = point.speedKmh;
     }
-    return result;
+    // Cap at 280 km/h to filter GPS glitches from pre-V2-pipeline trips.
+    return result.clamp(0.0, 280.0);
   }
 
   double _minMovingRouteSpeed(Trip trip) {

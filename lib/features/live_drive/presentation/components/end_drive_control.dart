@@ -5,6 +5,7 @@ import 'live_drive_palette.dart';
 /// Control button for starting and ending a drive with accidental stop prevention.
 class EndDriveControl extends StatelessWidget {
   final bool isRecording;
+  final bool isSaving;
   final VoidCallback onStart;
   final VoidCallback onConfirmEnd;
   final VoidCallback? onDiscard;
@@ -12,6 +13,7 @@ class EndDriveControl extends StatelessWidget {
   const EndDriveControl({
     super.key,
     required this.isRecording,
+    this.isSaving = false,
     required this.onStart,
     required this.onConfirmEnd,
     this.onDiscard,
@@ -29,6 +31,23 @@ class EndDriveControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Show a disabled saving state while the trip is being written to disk
+    if (isSaving) {
+      return _PillButton(
+        color: LiveDrivePalette.danger.withValues(alpha: 0.5),
+        foreground: Colors.white,
+        icon: const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.5,
+            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+          ),
+        ),
+        label: 'Saving…',
+        onPressed: null,
+      );
+    }
     if (!isRecording) {
       return _PillButton(
         color: Colors.white,
@@ -61,7 +80,7 @@ class _PillButton extends StatelessWidget {
   final Color foreground;
   final Widget icon;
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   const _PillButton({
     required this.color,

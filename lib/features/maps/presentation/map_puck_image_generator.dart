@@ -6,26 +6,26 @@ import 'package:http/http.dart' as http;
 
 /// Generates custom 2D location puck images (PNG bytes) for the Mapbox / MapLibre map.
 /// Provides:
-/// 1. Wheelz / MapLibre-style location dot (topImage): graphite center dot, crisp white outer ring,
+/// 1. Precision location dot (topImage): graphite center dot, crisp white outer ring,
 ///    and subtle ambient glow.
-/// 2. Wheelz / MapLibre-style bearing cone (bearingImage): translucent forward flashlight cone with
+/// 2. Precision bearing cone (bearingImage): translucent forward flashlight cone with
 ///    soft radial & feathered falloff.
 /// 3. Composite puck image for previews or raster map overlays.
 /// 4. Avatar / Emoji / Vehicle skin badges for custom user map identity.
 class MapPuckImageGenerator {
   static final Map<String, Uint8List> _cache = {};
   static Uint8List? _cachedNavPointerBytes;
-  static Uint8List? _cachedWheelzDotBytes;
-  static Uint8List? _cachedWheelzConeBytes;
-  static Uint8List? _cachedWheelzCompositeBytes;
+  static Uint8List? _cachedDotBytes;
+  static Uint8List? _cachedConeBytes;
+  static Uint8List? _cachedCompositeBytes;
   // Variants for light (daytime) map lighting, where the white ring and
   // silver beam would vanish into the map.
-  static Uint8List? _cachedWheelzDotLightBytes;
-  static Uint8List? _cachedWheelzConeLightBytes;
-  static Uint8List? _cachedWheelzCompositeLightBytes;
+  static Uint8List? _cachedDotLightBytes;
+  static Uint8List? _cachedConeLightBytes;
+  static Uint8List? _cachedCompositeLightBytes;
   static const Color _graphite = Color(0xFF3A3D43);
 
-  /// Generates the Wheelz-style location puck dot (topImage):
+  /// Generates the precision location puck dot (topImage):
   /// - Graphite center dot
   /// - Crisp solid white ring
   /// - Subtle circular ambient glow and drop shadow
@@ -33,12 +33,12 @@ class MapPuckImageGenerator {
   ///
   /// [forLightMap] adds a thin graphite outline around the white ring so it
   /// stays defined against a light map.
-  static Future<Uint8List> generateWheelzStyleDotBytes({
+  static Future<Uint8List> generateMinimalPuckDotBytes({
     bool forLightMap = false,
   }) async {
     final cached = forLightMap
-        ? _cachedWheelzDotLightBytes
-        : _cachedWheelzDotBytes;
+        ? _cachedDotLightBytes
+        : _cachedDotBytes;
     if (cached != null) return cached;
 
     const double size = 96.0;
@@ -119,9 +119,9 @@ class MapPuckImageGenerator {
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
     final bytes = byteData!.buffer.asUint8List();
     if (forLightMap) {
-      _cachedWheelzDotLightBytes = bytes;
+      _cachedDotLightBytes = bytes;
     } else {
-      _cachedWheelzDotBytes = bytes;
+      _cachedDotBytes = bytes;
     }
     return bytes;
   }
@@ -133,13 +133,13 @@ class MapPuckImageGenerator {
   /// - Dual-pass beam (wide atmospheric cone + focused core beam)
   ///
   /// [forLightMap] paints the beam graphite instead of silver.
-  static Future<Uint8List> generateWheelzStyleConeBytes({
+  static Future<Uint8List> generateMinimalPuckConeBytes({
     double headingDeg = 0,
     bool forLightMap = false,
   }) async {
     final cached = forLightMap
-        ? _cachedWheelzConeLightBytes
-        : _cachedWheelzConeBytes;
+        ? _cachedConeLightBytes
+        : _cachedConeBytes;
     if (headingDeg == 0 && cached != null) return cached;
     final tint = forLightMap ? _graphite : const Color(0xFFD9DEE5);
 
@@ -206,21 +206,21 @@ class MapPuckImageGenerator {
     final bytes = byteData!.buffer.asUint8List();
     if (headingDeg == 0) {
       if (forLightMap) {
-        _cachedWheelzConeLightBytes = bytes;
+        _cachedConeLightBytes = bytes;
       } else {
-        _cachedWheelzConeBytes = bytes;
+        _cachedConeBytes = bytes;
       }
     }
     return bytes;
   }
 
   /// Generates a composite preview image (cone + dot) pointing North.
-  static Future<Uint8List> generateWheelzCompositePuckBytes({
+  static Future<Uint8List> generateMinimalCompositePuckBytes({
     bool forLightMap = false,
   }) async {
     final cached = forLightMap
-        ? _cachedWheelzCompositeLightBytes
-        : _cachedWheelzCompositeBytes;
+        ? _cachedCompositeLightBytes
+        : _cachedCompositeBytes;
     if (cached != null) return cached;
 
     const double size = 256.0;
@@ -229,7 +229,7 @@ class MapPuckImageGenerator {
     const center = Offset(size / 2, size / 2);
 
     // Draw the bearing cone
-    final coneBytes = await generateWheelzStyleConeBytes(
+    final coneBytes = await generateMinimalPuckConeBytes(
       forLightMap: forLightMap,
     );
     final coneCodec = await ui.instantiateImageCodec(coneBytes);
@@ -237,7 +237,7 @@ class MapPuckImageGenerator {
     canvas.drawImage(coneFrame.image, Offset.zero, Paint());
 
     // Draw the top dot centered
-    final dotBytes = await generateWheelzStyleDotBytes(
+    final dotBytes = await generateMinimalPuckDotBytes(
       forLightMap: forLightMap,
     );
     final dotCodec = await ui.instantiateImageCodec(dotBytes);
@@ -251,9 +251,9 @@ class MapPuckImageGenerator {
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
     final bytes = byteData!.buffer.asUint8List();
     if (forLightMap) {
-      _cachedWheelzCompositeLightBytes = bytes;
+      _cachedCompositeLightBytes = bytes;
     } else {
-      _cachedWheelzCompositeBytes = bytes;
+      _cachedCompositeBytes = bytes;
     }
     return bytes;
   }
@@ -262,12 +262,12 @@ class MapPuckImageGenerator {
   static void clearCache() {
     _cache.clear();
     _cachedNavPointerBytes = null;
-    _cachedWheelzDotBytes = null;
-    _cachedWheelzConeBytes = null;
-    _cachedWheelzCompositeBytes = null;
-    _cachedWheelzDotLightBytes = null;
-    _cachedWheelzConeLightBytes = null;
-    _cachedWheelzCompositeLightBytes = null;
+    _cachedDotBytes = null;
+    _cachedConeBytes = null;
+    _cachedCompositeBytes = null;
+    _cachedDotLightBytes = null;
+    _cachedConeLightBytes = null;
+    _cachedCompositeLightBytes = null;
   }
 
   /// Generates a clean, minimal, navigation-style pointer (chevron) for Active Drive.

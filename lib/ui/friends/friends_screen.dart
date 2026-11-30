@@ -32,7 +32,7 @@ import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Friends Screen — Fullscreen Map + Floating Draggable Sheet (Wheelz-style)
+// Friends Screen — Fullscreen Map + Floating Draggable Sheet
 // Dark automotive map, heading radar beam, friends live speed pins,
 // and an "Invite friends 🔗" link-sharing loop.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -549,7 +549,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
             ),
           ),
 
-          // ── 5. Floating Draggable Bottom Sheet (Wheelz Layout) ──
+          // ── 5. Floating Draggable Bottom Sheet ──
           NotificationListener<DraggableScrollableNotification>(
             onNotification: (notification) => true,
             child: DraggableScrollableSheet(
@@ -562,7 +562,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
               builder: (context, scrollController) {
                 return Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111317), // Deep Wheelz dark sheet
+                    color: const Color(0xFF111317), // Deep dark sheet
                     borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(32),
                     ),
@@ -735,7 +735,7 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
                             isLoading: true,
                           ),
                         ] else if (showEmptyState) ...[
-                          _buildEmptyWheelzState(),
+                          _buildEmptySocialState(),
                         ] else ...[
                           _buildActiveFriendsList(activeFriends, parkedFriends),
                         ],
@@ -955,8 +955,8 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     );
   }
 
-  // ── Wheelz Empty State Widget ──────────────────────────────────────────────
-  Widget _buildEmptyWheelzState() {
+  // ── Social Empty State Widget ──────────────────────────────────────────────
+  Widget _buildEmptySocialState() {
     return Column(
       children: [
         const SizedBox(height: 16),

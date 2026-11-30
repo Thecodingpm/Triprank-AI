@@ -5,7 +5,6 @@ import 'package:trip_pulse_ai/core/scoring/driver_scoring_engine.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:trip_pulse_ai/services/leaderboard/firestore_leaderboard_service.dart';
-import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 
 /// Submits the current user's score to the Firestore leaderboard
@@ -64,8 +63,8 @@ Future<void> submitScoreAfterTrip(dynamic ref, Trip trip) async {
     );
     // All-time personal best top speed (capped at 280 km/h to filter GPS glitches)
     final maxSpeedKmh = analyticsList
-        .map((a) => a.maxSpeedKmh)
-        .fold(0.0, (best, s) => s > best ? s : best)
+        .map((a) => (a.maxSpeedKmh as num).toDouble())
+        .fold<double>(0.0, (best, s) => s > best ? s : best)
         .clamp(0.0, 280.0);
     final xp = stats['xp'] as int? ?? 0;
     final challengePoints = stats['challengePoints'] as int? ?? 0;
@@ -114,15 +113,9 @@ Future<void> submitScoreAfterTrip(dynamic ref, Trip trip) async {
     );
     if (kDebugMode) debugPrint('submitScore: success');
 
-    // Trigger instant post-drive dopamine notification
-    ref
-        .read(notificationServiceProvider)
-        .showTripCompletedDetailed(
-          score: driverScore.overall,
-          xp: xp,
-          grade: _gradeFromScore(driverScore.overall),
-          distanceKm: totalDistanceKm,
-        );
+    // NOTE: The post-trip notification is fired by TripRecordingViewModel.stopTrip()
+    // with per-trip values. Do NOT fire a second one here — users would receive
+    // two notifications per trip, the second with wrong all-time stats.
   } catch (e) {
     if (kDebugMode) debugPrint('submitScoreAfterTrip error: $e');
   }
@@ -171,8 +164,8 @@ Future<void> resubmitScoreToLeaderboard(dynamic ref) async {
     );
     // All-time personal best top speed (capped at 280 km/h to filter GPS glitches)
     final maxSpeedKmh = analyticsList
-        .map((a) => a.maxSpeedKmh)
-        .fold(0.0, (best, s) => s > best ? s : best)
+        .map((a) => (a.maxSpeedKmh as num).toDouble())
+        .fold<double>(0.0, (best, s) => s > best ? s : best)
         .clamp(0.0, 280.0);
     final xp = stats['xp'] as int? ?? 0;
     final challengePoints = stats['challengePoints'] as int? ?? 0;

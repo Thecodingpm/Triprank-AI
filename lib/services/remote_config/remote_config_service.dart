@@ -53,18 +53,20 @@ class RemoteConfigService {
       'popup_id': '',
     });
 
-    // Fetch & activate with a 2-hour cache (30s in debug)
     await config.setConfigSettings(
       RemoteConfigSettings(
         fetchTimeout: const Duration(seconds: 15),
-        minimumFetchInterval: kDebugMode
-            ? Duration.zero
-            : const Duration(hours: 2),
+        minimumFetchInterval: Duration.zero,
       ),
     );
 
     try {
-      await config.fetchAndActivate();
+      // minimumFetchInterval is zero above, so this always goes to the
+      // network — a flag like gps_quality_pipeline_v2 gating real tracking
+      // behavior must never be served from an hours-old cache just because
+      // the app happened to fetch recently.
+      await config.fetch();
+      await config.activate();
     } catch (e) {
       debugPrint('RemoteConfig fetch failed (using cached/defaults): $e');
     }

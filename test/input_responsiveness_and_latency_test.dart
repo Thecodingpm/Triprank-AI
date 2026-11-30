@@ -4,7 +4,7 @@ import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
 import 'package:trip_pulse_ai/core/replay/trip_replay_engine.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/mapbox_trip_map_adapter.dart';
-import 'package:trip_pulse_ai/ui/trip_replay/widgets/replay_timeline_slider.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/replay_timeline_slider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

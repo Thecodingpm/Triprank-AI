@@ -1,3 +1,6 @@
+import 'package:trip_pulse_ai/features/driver_score/viewmodel/driver_score_viewmodel.dart';
+import 'package:trip_pulse_ai/features/trip_history/viewmodel/trip_history_viewmodel.dart';
+import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -147,8 +150,10 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       final pinType = prefs.getString('user_map_pin_type');
-      if (pinType == null || pinType == 'wheelz_puck' || pinType == 'default') {
-        bytes = await MapPuckImageGenerator.generateWheelzCompositePuckBytes(
+      if (pinType == null ||
+          pinType == 'minimal_puck' ||
+          pinType == 'default') {
+        bytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
           forLightMap: forLightMap,
         );
       } else {
@@ -161,7 +166,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
         rotates = false;
       }
     } catch (_) {
-      bytes = await MapPuckImageGenerator.generateWheelzCompositePuckBytes(
+      bytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
         forLightMap: forLightMap,
       );
     }
@@ -250,6 +255,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
 
     final isRecording = recording.status == RecordingState.recording;
     final isIdle = recording.status == RecordingState.idle;
+    final isSaving = recording.status == RecordingState.saving;
 
     // Live driver index calculation
     final liveAnalytics = recording.liveAnalytics;
@@ -825,15 +831,27 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
 
                         // Start or End Control
                         EndDriveControl(
-                          isRecording: !isIdle,
+                          isRecording:
+                              recording.status == RecordingState.recording,
+                          isSaving: isSaving,
                           onStart: () async {
                             final agreed =
                                 await showBackgroundLocationDisclosure(context);
                             if (agreed && context.mounted) {
                               setState(() => _isFollowing = true);
-                              ref
+                              await ref
                                   .read(tripRecordingProvider.notifier)
                                   .startTrip();
+                              if (context.mounted) {
+                                final err = ref
+                                    .read(tripRecordingProvider)
+                                    .errorMessage;
+                                if (err != null && err.isNotEmpty) {
+                                  ScaffoldMessenger.of(
+                                    context,
+                                  ).showSnackBar(SnackBar(content: Text(err)));
+                                }
+                              }
                             }
                           },
                           onConfirmEnd: () async {
@@ -847,7 +865,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
-                                      'Drive at least 10 metres to save a trip.',
+                                      'Drive at least 25 metres to save a trip.',
                                     ),
                                   ),
                                 );
@@ -860,11 +878,14 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                                   .read(autoWeeklyReportProvider.notifier)
                                   .checkForNewReport();
                               submitScoreAfterTrip(ref, trip);
-                              if (mounted && context.mounted) {
-                                context.pushReplacement(
-                                  '/trip-recap/${trip.id}',
-                                  extra: trip,
-                                );
+                              // Refresh all dashboard/history providers so
+                              // the UI reflects the new trip immediately.
+                              ref.invalidate(dashboardTripsProvider);
+                              ref.invalidate(driverScoreProvider);
+                              ref.invalidate(tripHistoryProvider);
+                              ref.invalidate(accountTripSyncProvider);
+                              if (mounted) {
+                                setState(() => _recentlyCompletedTrip = trip);
                               }
                             }
                           },

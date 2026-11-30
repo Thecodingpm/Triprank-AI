@@ -72,6 +72,7 @@ class AutoTripLifecycleController {
 
   bool _inCooldown = false;
   bool _disposed = false;
+  bool _finalizing = false; // guard against concurrent _doFinalizeTrip calls
 
   // ─────────────────────────────────────────────────────────────────────────
   // Startup
@@ -245,9 +246,10 @@ class AutoTripLifecycleController {
         params: {
           'peak_speed_kmh': result.peakSpeedKmh.round(),
           'displacement_m': result.displacementMeters.round(),
+          'buffered_points': result.bufferedSamples.length,
         },
       );
-      _beginTripRecording();
+      _beginTripRecording(initialBuffer: result.bufferedSamples);
     } else {
       final reason = _mapVerificationOutcome(result.outcome);
       _transitionTo(AutoTripFsmState.idle);
@@ -281,7 +283,7 @@ class AutoTripLifecycleController {
   // Trip recording
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> _beginTripRecording() async {
+  Future<void> _beginTripRecording({List<GpsPoint>? initialBuffer}) async {
     final recording = _ref.read(tripRecordingProvider);
     if (recording.status != RecordingState.idle) {
       // A trip is already running (e.g. manual) — abort auto start
@@ -295,7 +297,11 @@ class AutoTripLifecycleController {
     // startSource='autoDetected' is stored in the Trip record itself.
     await _ref
         .read(tripRecordingProvider.notifier)
-        .startTrip(isManual: true, startSource: 'autoDetected');
+        .startTrip(
+          isManual: true,
+          startSource: 'autoDetected',
+          initialBuffer: initialBuffer,
+        );
 
     _transitionTo(AutoTripFsmState.activeRecording);
     _emit(
@@ -324,6 +330,22 @@ class AutoTripLifecycleController {
   void _onActiveGpsPoint(GpsPoint point) {
     if (_disposed) return;
     _resetGpsLossTimer(); // reset silence watchdog
+
+    // Self-heal: if the recording viewmodel already ended the trip (e.g. the
+    // 2-hour watchdog fired) but the FSM still thinks it's activeRecording,
+    // reset to idle so auto-detection can work again.
+    final recording = _ref.read(tripRecordingProvider);
+    if (_state == AutoTripFsmState.activeRecording &&
+        recording.status == RecordingState.idle) {
+      _cancelStopTimers();
+      _activeGpsSub?.cancel();
+      _activeGpsSub = null;
+      _gpsLossTimer?.cancel();
+      _gpsLossTimer = null;
+      _transitionTo(AutoTripFsmState.idle);
+      _startCooldown();
+      return;
+    }
 
     final speedKmh = point.speedKmh;
 
@@ -408,6 +430,10 @@ class AutoTripLifecycleController {
         _state != AutoTripFsmState.temporaryStop) {
       return;
     }
+    // Prevent two concurrent finalise calls (e.g. GPS-loss timer + finalize
+    // timer firing in close succession before the first await completes).
+    if (_finalizing) return;
+    _finalizing = true;
 
     _cancelStopTimers();
     _activeGpsSub?.cancel();
@@ -454,6 +480,7 @@ class AutoTripLifecycleController {
       );
     }
 
+    _finalizing = false;
     _startCooldown();
   }
 

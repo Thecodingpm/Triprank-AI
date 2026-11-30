@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -11,6 +13,7 @@ import 'package:trip_pulse_ai/services/notification_service/notification_service
 class AutoDriveDetector {
   final Ref _ref;
   StreamSubscription<Position>? _passiveGpsSubscription;
+  ProviderSubscription<TripRecordingState>? _tripStateSub;
   bool _isEnabled = false;
   int _consecutiveDrivePoints = 0;
 
@@ -35,14 +38,18 @@ class AutoDriveDetector {
       // user after the prominent disclosure and OS permission flow.
       _isEnabled = prefs.getBool(prefKeyAutoDetectDrives) ?? false;
 
-      // Listen to trip recording state so we only monitor speed when idle
-      _ref.listen<TripRecordingState>(tripRecordingProvider, (previous, next) {
-        if (next.status == RecordingState.idle && _isEnabled) {
-          _startPassiveMonitoring();
-        } else {
-          _stopPassiveMonitoring();
-        }
-      });
+      // Listen to trip recording state so we only monitor speed when idle.
+      // Store the subscription so we can cancel it in dispose().
+      _tripStateSub = _ref.listen<TripRecordingState>(
+        tripRecordingProvider,
+        (previous, next) {
+          if (next.status == RecordingState.idle && _isEnabled) {
+            _startPassiveMonitoring();
+          } else {
+            _stopPassiveMonitoring();
+          }
+        },
+      );
 
       final currentStatus = _ref.read(tripRecordingProvider).status;
       if (currentStatus == RecordingState.idle && _isEnabled) {
@@ -79,11 +86,40 @@ class AutoDriveDetector {
         return;
       }
 
-      // Low power / standard location settings for passive speed detection
-      const locationSettings = LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 15,
-      );
+      // Low power / standard location settings for passive speed detection.
+      // iOS: without these, CLLocationManager silently stops delivering
+      // updates once the app is backgrounded (screen off or app closed),
+      // which is the plain LocationSettings default — matching the
+      // "only detects driving while the screen is on" complaint.
+      // Android: without a foreground service notification + wake lock,
+      // modern Android (13+) suspends background location streams shortly
+      // after the screen turns off.
+      final LocationSettings locationSettings;
+      if (Platform.isIOS) {
+        locationSettings = AppleSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
+          activityType: ActivityType.automotiveNavigation,
+          pauseLocationUpdatesAutomatically: false,
+          allowBackgroundLocationUpdates: true,
+        );
+      } else if (Platform.isAndroid) {
+        locationSettings = AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
+          forceLocationManager: false,
+          foregroundNotificationConfig: const ForegroundNotificationConfig(
+            notificationTitle: 'TripRank — Drive Detection Active',
+            notificationText: 'Monitoring for automatic trip recording.',
+            enableWakeLock: true,
+          ),
+        );
+      } else {
+        locationSettings = const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
+        );
+      }
 
       _consecutiveDrivePoints = 0;
 
@@ -158,6 +194,7 @@ class AutoDriveDetector {
   }
 
   void dispose() {
+    _tripStateSub?.close();
     _stopPassiveMonitoring();
   }
 }

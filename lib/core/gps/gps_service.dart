@@ -221,6 +221,46 @@ class GpsService {
     if (!_pointController.isClosed) _pointController.add(point);
   }
 
+  /// Seeds pre-trip buffered points (collected during auto-drive verification)
+  /// through the active quality pipeline so distance, stationary lock, and
+  /// route geometry include the initial segment without losing mileage.
+  List<GpsPoint> seedPreTripPoints(List<GpsPoint> points) {
+    if (points.isEmpty) return const [];
+    final seeded = <GpsPoint>[];
+    for (final rawPoint in points) {
+      if (_v2Enabled && _pipeline != null) {
+        final clean = _pipeline.process(
+          RawGpsSample(
+            latitude: rawPoint.latitude,
+            longitude: rawPoint.longitude,
+            altitudeMeters: rawPoint.altitude,
+            timestamp: rawPoint.timestamp,
+            horizontalAccuracyMeters: rawPoint.accuracy,
+            speedMps: rawPoint.speed,
+            headingDegrees: rawPoint.heading >= 0 ? rawPoint.heading : null,
+          ),
+        );
+        if (clean.isRejected) continue;
+        final cleanedPoint = GpsPoint(
+          latitude: clean.latitude,
+          longitude: clean.longitude,
+          altitude: clean.altitudeMeters,
+          speed: clean.displaySpeedMps,
+          heading: clean.headingDegrees,
+          accuracy: clean.horizontalAccuracyMeters,
+          timestamp: clean.timestamp,
+          persistToRoute: clean.persistToRoute,
+        );
+        _lastPoint = cleanedPoint;
+        seeded.add(cleanedPoint);
+      } else {
+        _lastPoint = rawPoint;
+        seeded.add(rawPoint);
+      }
+    }
+    return seeded;
+  }
+
   void _onPositionUpdate(Position position) {
     if (_v2Enabled) {
       _onPositionUpdateV2(position);
@@ -231,8 +271,9 @@ class GpsService {
 
   // ── LEGACY path (with stationary lock) ───────────────────────────────────
   void _onPositionUpdateLegacy(Position position) {
-    // Discard erratic points with poor satellite lock (accuracy > 35m)
-    if (position.accuracy > 35.0) return;
+    // Discard erratic points with poor satellite lock.
+    // 65m matches the V2 pipeline threshold — urban iOS GPS commonly reports 40–65m.
+    if (position.accuracy > 65.0) return;
 
     final rawSpeed = position.speed;
     double distFromPrev = 0;
@@ -247,7 +288,7 @@ class GpsService {
 
     final isMovingCandidate =
         rawSpeed >= 1.0 && // ~3.6 km/h
-        position.accuracy <= 30.0 &&
+        position.accuracy <= 65.0 && // raised from 30m to match V2 pipeline
         (_legacyPrevPosition == null || distFromPrev >= 1.0);
 
     if (_legacyStationaryLocked) {
@@ -306,7 +347,11 @@ class GpsService {
       altitudeMeters: position.altitude,
       timestamp: position.timestamp,
       horizontalAccuracyMeters: position.accuracy,
-      speedMps: position.speed,
+      // Treat speed <= 0 as null: iOS reports -1.0 when Doppler is unavailable
+      // (simulator, cold start, low-signal). Passing 0.0 instead of null
+      // bypasses the pipeline's delta-speed fallback and keeps the stationary
+      // lock permanently engaged. Null lets path ② (position-delta) fire.
+      speedMps: position.speed > 0 ? position.speed : null,
       // speedAccuracy available on Android only — Position exposes it
       speedAccuracyMps: position.speedAccuracy >= 0
           ? position.speedAccuracy

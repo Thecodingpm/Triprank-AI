@@ -149,17 +149,19 @@ class _TripMapViewState extends State<TripMapView>
     if (_isGesturing) return;
     final now = DateTime.now();
     if (!_motionController.isCompleted &&
-        now.difference(_lastMotionFrame).inMilliseconds < 32) {
+        now.difference(_lastMotionFrame).inMilliseconds < 16) {
       return;
     }
     _lastMotionFrame = now;
+    final interpolated = VehicleMotionInterpolator.interpolate(
+      begin,
+      end,
+      Curves.linear.transform(_motionController.value),
+    );
     setState(() {
-      _displayVehicle = VehicleMotionInterpolator.interpolate(
-        begin,
-        end,
-        Curves.linear.transform(_motionController.value),
-      );
+      _displayVehicle = interpolated;
     });
+    _activeController?.setVehiclePosition(interpolated);
   }
 
   void _handleGesture() {
@@ -175,6 +177,7 @@ class _TripMapViewState extends State<TripMapView>
     if (!widget.smoothVehicleMotion || _displayVehicle == null) {
       _motionController.stop();
       setState(() => _displayVehicle = target);
+      _activeController?.setVehiclePosition(target);
       return;
     }
     final now = DateTime.now();
