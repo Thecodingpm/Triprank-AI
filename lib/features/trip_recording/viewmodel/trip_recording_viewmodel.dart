@@ -27,6 +27,11 @@ import 'package:geocoding/geocoding.dart';
 
 enum RecordingState { idle, recording, paused, saving }
 
+/// Why [TripRecordingViewModel.stopTrip] returned (or did not return) a trip.
+/// The UI needs this to avoid telling the user "trip too short" when the real
+/// problem was a failed database write.
+enum TripStopOutcome { saved, tooShort, saveFailed }
+
 class TripRecordingState {
   final RecordingState status;
   final Trip? currentTrip;
@@ -147,14 +152,28 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   int _lastProcessedV2EventCount = 0;
   bool _hasEverMoved = false;
 
+  /// Minimum authoritative distance for a trip to be worth saving. Kept small
+  /// so a genuine short hop still saves; it exists only to reject stationary
+  /// GPS jitter and immediately-ended recordings.
+  static const double minTripDistanceMeters = 25.0;
+
+  /// Result of the most recent [stopTrip] call, so the UI can show the right
+  /// message instead of always blaming a short drive.
+  TripStopOutcome? lastStopOutcome;
+
   static const _maxTripDuration = Duration(hours: 2); // safety ceiling
-  static const _gpsTimeoutDelay = Duration(minutes: 5); // GPS silence timeout for auto-trips
-  static const _gpsTimeoutDelayManual = Duration(minutes: 20); // much longer for manual trips — user deliberately started
+  static const _gpsTimeoutDelay = Duration(
+    minutes: 5,
+  ); // GPS silence timeout for auto-trips
+  static const _gpsTimeoutDelayManual = Duration(
+    minutes: 20,
+  ); // much longer for manual trips — user deliberately started
   static const _parkingTimeoutDuration = Duration(
     minutes: 3,
   ); // 3-minute dwell buffer
   static const _autoStopSpeedKmhThreshold = 8.0; // ~5 mph
-  static const _resumeDrivingSpeedKmhThreshold = 8.0; // same as entry — no dead zone
+  static const _resumeDrivingSpeedKmhThreshold =
+      8.0; // same as entry — no dead zone
 
   TripRecordingViewModel({
     required GpsService gpsService,
@@ -309,7 +328,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _gpsTimeoutTimer?.cancel();
     // Manual trips get a much longer timeout — the user deliberately started
     // the trip and shouldn't have it cut off by a brief GPS hiccup or tunnel.
-    final delay = state.isManualStart ? _gpsTimeoutDelayManual : _gpsTimeoutDelay;
+    final delay = state.isManualStart
+        ? _gpsTimeoutDelayManual
+        : _gpsTimeoutDelay;
     _gpsTimeoutTimer = Timer(delay, () {
       // GPS stopped sending updates — auto-save the trip
       if (state.status == RecordingState.recording ||
@@ -545,6 +566,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   Future<Trip?> stopTrip() async {
     if (state.status == RecordingState.idle ||
         state.status == RecordingState.saving) {
+      lastStopOutcome = null;
       return null;
     }
 
@@ -574,10 +596,11 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
         _hasEverMoved || _gpsService.hasExitedStationaryLock;
     final isValidTrip =
         state.routePoints.length >= 2 &&
-        _totalDistanceMeters >= 25.0 &&
+        _totalDistanceMeters >= minTripDistanceMeters &&
         hasGenuineMovement;
 
     if (!isValidTrip) {
+      lastStopOutcome = TripStopOutcome.tooShort;
       _analyticsEngine.reset();
       await _leaveDriveTogetherSessionSafely(driveTogetherSessionId);
       state = const TripRecordingState();
@@ -606,6 +629,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
         // DB save failed — reset to idle so the user can retry instead of
         // being stuck in the "Saving…" state forever.
         debugPrint('[TripRecording] insertTrip failed: $e');
+        lastStopOutcome = TripStopOutcome.saveFailed;
         _analyticsEngine.reset();
         await _leaveDriveTogetherSessionSafely(driveTogetherSessionId);
         state = const TripRecordingState();
@@ -622,10 +646,14 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
             final start = state.routePoints.first;
             final end = state.routePoints.last;
             final results = await Future.wait([
-              placemarkFromCoordinates(start.latitude, start.longitude)
-                  .timeout(const Duration(milliseconds: 1500)),
-              placemarkFromCoordinates(end.latitude, end.longitude)
-                  .timeout(const Duration(milliseconds: 1500)),
+              placemarkFromCoordinates(
+                start.latitude,
+                start.longitude,
+              ).timeout(const Duration(milliseconds: 1500)),
+              placemarkFromCoordinates(
+                end.latitude,
+                end.longitude,
+              ).timeout(const Duration(milliseconds: 1500)),
             ]);
 
             String? startAddr;
@@ -633,19 +661,23 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
 
             if (results[0].isNotEmpty) {
               final p = results[0].first;
-              final parts = [p.street, p.subLocality ?? p.locality]
-                  .where((s) => s != null && s.isNotEmpty)
-                  .toList();
-              startAddr =
-                  parts.isNotEmpty ? parts.join(', ') : (p.name ?? p.locality);
+              final parts = [
+                p.street,
+                p.subLocality ?? p.locality,
+              ].where((s) => s != null && s.isNotEmpty).toList();
+              startAddr = parts.isNotEmpty
+                  ? parts.join(', ')
+                  : (p.name ?? p.locality);
             }
             if (results[1].isNotEmpty) {
               final p = results[1].first;
-              final parts = [p.street, p.subLocality ?? p.locality]
-                  .where((s) => s != null && s.isNotEmpty)
-                  .toList();
-              endAddr =
-                  parts.isNotEmpty ? parts.join(', ') : (p.name ?? p.locality);
+              final parts = [
+                p.street,
+                p.subLocality ?? p.locality,
+              ].where((s) => s != null && s.isNotEmpty).toList();
+              endAddr = parts.isNotEmpty
+                  ? parts.join(', ')
+                  : (p.name ?? p.locality);
             }
 
             if (startAddr != null || endAddr != null) {
@@ -697,6 +729,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     }
 
     state = const TripRecordingState();
+    lastStopOutcome = TripStopOutcome.saved;
     return completedTrip;
   }
 

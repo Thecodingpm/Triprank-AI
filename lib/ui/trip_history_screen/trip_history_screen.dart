@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:trip_pulse_ai/features/trip_history/viewmodel/trip_history_viewmodel.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/ui/dashboard/latest_drive_route_preview.dart';
 
 class TripHistoryScreen extends ConsumerWidget {
@@ -75,6 +76,8 @@ class TripHistoryScreen extends ConsumerWidget {
                             strokeWidth: 2,
                           ),
                         )
+                      : state.error != null && state.trips.isEmpty
+                      ? _buildErrorState(ref)
                       : state.trips.isEmpty
                       ? _buildEmptyState(context)
                       : RefreshIndicator(
@@ -125,6 +128,59 @@ class TripHistoryScreen extends ConsumerWidget {
     );
   }
 
+  Widget _buildErrorState(WidgetRef ref) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.wifi_off_rounded,
+            size: 32,
+            color: Colors.white.withValues(alpha: 0.3),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'COULD NOT LOAD TRIPS',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              color: Colors.white.withValues(alpha: 0.5),
+              letterSpacing: 3,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Check your connection and try again',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.3),
+            ),
+          ),
+          const SizedBox(height: 28),
+          GestureDetector(
+            onTap: () => ref.read(tripHistoryProvider.notifier).refresh(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'RETRY',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyState(BuildContext context) {
     return Center(
       child: Column(
@@ -163,20 +219,22 @@ class TripHistoryScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 28),
-          MaterialButton(
-            onPressed: () => context.go('/'),
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-            ),
-            elevation: 0,
-            child: const Text(
-              'START FIRST TRIP',
-              style: TextStyle(
-                color: Colors.black,
-                fontWeight: FontWeight.w900,
-                fontSize: 12,
-                letterSpacing: 2,
+          GestureDetector(
+            onTap: () => context.go(AppRoutes.dashboard),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'START FIRST TRIP',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                  letterSpacing: 2,
+                ),
               ),
             ),
           ),

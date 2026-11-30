@@ -15,11 +15,11 @@ import 'zero_trip_location_preview.dart';
 
 final dashboardTripsProvider = FutureProvider<List<Trip>>((ref) async {
   final repository = ref.watch(tripRepositoryProvider);
-  final recording = ref.watch(
-    tripRecordingProvider.select((state) => state.status),
-  );
-  // Reload the completed summary when recording returns to idle.
-  if (recording != RecordingState.idle) return const [];
+  // Re-run whenever a recording starts or ends so the newest saved trip shows
+  // up immediately. Do NOT return an empty list while recording: the Dashboard
+  // already swaps to ActiveDriveView during a drive, and an empty sentinel here
+  // leaks into the idle view (via valueOrNull) as a false "no trips yet".
+  ref.watch(tripRecordingProvider.select((state) => state.status));
 
   // The repository already returns newest-first summaries. Only hydrate the
   // newest trip's persisted GPS geometry: the Dashboard renders one route and
@@ -37,7 +37,7 @@ final dashboardTripsProvider = FutureProvider<List<Trip>>((ref) async {
     // that already has history in the cloud, so it is worth the wait before
     // deciding what to show (and surfacing an error if it truly has none).
     try {
-      await ref.watch(accountTripSyncProvider.future);
+      await ref.read(accountTripSyncProvider.future);
     } catch (_) {
       if (await repository.getTripCount() == 0) rethrow;
     }
@@ -460,7 +460,13 @@ class _ScoreTrend extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ScoreTrend oldDelegate) => oldDelegate.scores != scores;
+  bool shouldRepaint(_ScoreTrend oldDelegate) {
+    if (oldDelegate.scores.length != scores.length) return true;
+    for (var i = 0; i < scores.length; i++) {
+      if (oldDelegate.scores[i] != scores[i]) return true;
+    }
+    return false;
+  }
 }
 
 class _DashboardSummaryPager extends StatefulWidget {

@@ -6,6 +6,7 @@ import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_v
 import 'package:trip_pulse_ai/routing/app_router.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
+import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -31,11 +32,9 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     _loadProfile();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _loadProfile();
-  }
+  // didChangeDependencies intentionally omitted: _loadProfile() runs once in
+  // initState. Calling it here too would refire on every inherited-widget
+  // change (theme, locale, MediaQuery) and race concurrent DB reads.
 
   Future<void> _loadProfile() async {
     try {
@@ -59,6 +58,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   Widget build(BuildContext context) {
     final ds = ref.watch(driverScoreProvider);
     final isPro = ref.watch(premiumServiceProvider).isPremium;
+    final units = ref.watch(unitProvider);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -178,7 +178,10 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                       const SizedBox(width: 10),
                       _StatBox(
                         label: 'DISTANCE',
-                        value: '${ds.totalDistanceKm.toStringAsFixed(0)} km',
+                        value: units.formatDistance(
+                          ds.totalDistanceKm,
+                          decimals: 0,
+                        ),
                         icon: Icons.straighten_rounded,
                       ),
                       const SizedBox(width: 10),

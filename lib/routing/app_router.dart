@@ -75,6 +75,7 @@ class AppRoutes {
 const _protectedRoutes = {
   AppRoutes.dashboard,
 
+  AppRoutes.liveDrive,
   AppRoutes.drivingDashboard,
   AppRoutes.analytics,
   AppRoutes.challenges,

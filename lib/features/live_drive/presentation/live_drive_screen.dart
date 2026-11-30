@@ -93,6 +93,11 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // Drive Together arrival detector
   final _arrivalDetector = DriveTogetherArrivalDetector();
 
+  // Arrival is detected from build(), which can run many times per second while
+  // GPS updates. These latch so the banner and the Firestore write happen once.
+  bool _hasMarkedGroupArrival = false;
+  bool _hasAnnouncedSoloArrival = false;
+
   // The user's own pointer: an upright native marker drawn at the same
   // smoothed position the camera follows (see TripMapView.selfMarkerImage),
   // matching the first-drive map's pointer. The SDK puck lies flat on the
@@ -518,7 +523,8 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
           destination: destination,
           now: DateTime.now(),
         );
-        if (arrived) {
+        if (arrived && !_hasMarkedGroupArrival) {
+          _hasMarkedGroupArrival = true;
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             try {
               await ref
@@ -558,7 +564,8 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
             destination: soloDestination,
             now: DateTime.now(),
           );
-          if (arrived) {
+          if (arrived && !_hasAnnouncedSoloArrival) {
+            _hasAnnouncedSoloArrival = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _triggerEventBanner(
                 'Arrived at ${soloDestination.name.split(',').first}!',
@@ -571,8 +578,12 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
 
     final mapLook = _LiveMapLook.forTime(DateTime.now());
     if (_selfMarkerForLight != mapLook.isLight) {
-      _selfMarkerForLight = mapLook.isLight;
-      _loadSelfMarkerImage(forLightMap: mapLook.isLight);
+      final targetLight = mapLook.isLight;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _selfMarkerForLight == targetLight) return;
+        _selfMarkerForLight = targetLight;
+        _loadSelfMarkerImage(forLightMap: targetLight);
+      });
     }
     final Widget scaffold = Scaffold(
       backgroundColor: Colors.black,
@@ -716,12 +727,16 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                           size: 16,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          _recentEventBanner!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                        Flexible(
+                          child: Text(
+                            _recentEventBanner!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ],
@@ -838,6 +853,9 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                             final agreed =
                                 await showBackgroundLocationDisclosure(context);
                             if (agreed && context.mounted) {
+                              _arrivalDetector.reset();
+                              _hasMarkedGroupArrival = false;
+                              _hasAnnouncedSoloArrival = false;
                               setState(() => _isFollowing = true);
                               await ref
                                   .read(tripRecordingProvider.notifier)
@@ -858,16 +876,25 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                             final trip = await ref
                                 .read(tripRecordingProvider.notifier)
                                 .stopTrip();
+                            if (!mounted) return;
                             ref.read(soloDestinationProvider.notifier).state =
                                 null;
                             if (trip == null) {
                               if (mounted && context.mounted) {
+                                final outcome = ref
+                                    .read(tripRecordingProvider.notifier)
+                                    .lastStopOutcome;
+                                final message = switch (outcome) {
+                                  TripStopOutcome.saveFailed =>
+                                    'Could not save this trip. Please try again.',
+                                  TripStopOutcome.tooShort =>
+                                    'Trip too short to save — drive at least '
+                                        '${TripRecordingViewModel.minTripDistanceMeters.round()} m '
+                                        'before ending.',
+                                  _ => 'Nothing to save yet.',
+                                };
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Drive at least 25 metres to save a trip.',
-                                    ),
-                                  ),
+                                  SnackBar(content: Text(message)),
                                 );
                               }
                             } else {

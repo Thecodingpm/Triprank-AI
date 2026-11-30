@@ -248,7 +248,10 @@ class _DashboardHomeView extends ConsumerWidget {
       key: ValueKey(owner),
       onOpenSettings: () => context.push(AppRoutes.profile),
     );
-    if (knownTrips == null && !tripsState.hasError) {
+    // First load, or a refresh that has no previous answer yet. While a
+    // refresh is in flight we keep showing a spinner rather than briefly
+    // claiming "no trips" for an account that does have history.
+    if (knownTrips == null || (knownTrips.isEmpty && tripsState.isLoading)) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: Column(
@@ -270,10 +273,71 @@ class _DashboardHomeView extends ConsumerWidget {
         ),
       );
     }
-    // No trips, or they couldn't be loaded at all (the provider only fails
-    // when there are none on this device): the first-drive screen still
-    // lets them start driving.
-    if (knownTrips?.isEmpty ?? true) {
+    // Loading failed and we have nothing to show: say so and offer a retry.
+    // Falling through to the first-drive hero here would tell a user with
+    // history that they have never driven.
+    if (tripsState.hasError && knownTrips.isEmpty) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              firstDriveHeader,
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.wifi_off_rounded,
+                        size: 30,
+                        color: Colors.white.withValues(alpha: 0.3),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'COULD NOT LOAD YOUR TRIPS',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2.5,
+                          color: Colors.white.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      GestureDetector(
+                        onTap: () => ref.invalidate(dashboardTripsProvider),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'RETRY',
+                            style: TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 12,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    // Genuinely no trips: the first-drive screen still lets them start driving.
+    if (knownTrips.isEmpty) {
       return Scaffold(
         backgroundColor: Colors.black,
         body: FirstDriveHero(

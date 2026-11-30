@@ -1,4 +1,3 @@
-import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
@@ -61,11 +60,22 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
     this._profileService, [
     this._ref,
   ]) : super(const LeaderboardState()) {
-    if (_ref != null) {
-      // Sync current user's personal best speed and stats to leaderboard
-      resubmitScoreToLeaderboard(_ref);
+    _init();
+  }
+
+  /// Submit first, then read — otherwise a slow submission can land after the
+  /// fetch and the user sees their previous score until the next reload.
+  Future<void> _init() async {
+    final ref = _ref;
+    if (ref != null) {
+      try {
+        await resubmitScoreToLeaderboard(ref);
+      } catch (_) {
+        // Submission is best-effort; still show the board.
+      }
     }
-    loadLeaderboard();
+    if (!mounted) return;
+    await loadLeaderboard();
   }
 
   Future<void> loadLeaderboard() async {
@@ -98,12 +108,12 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
         final provisionalEntry = LeaderboardEntry(
           userId: _leaderboardService.currentUserId ?? 'current_user',
           displayName: name.isNotEmpty ? name : 'You',
-          driverScore: 85.0,
+          driverScore: 0.0,
           rank: 0,
           totalTrips: 0,
           totalDistanceKm: 0.0,
           challengePoints: 0,
-          grade: 'B',
+          grade: '—',
           avatarId: avatar ?? 'img1',
           city: location['city'],
           isCurrentUser: true,
@@ -119,6 +129,7 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
         userRank = provisionalEntry.rank;
       }
 
+      if (!mounted) return;
       state = state.copyWith(
         entries: entries,
         currentUserRank: userRank,
@@ -126,6 +137,7 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
       );
     } catch (e) {
       debugPrint('Leaderboard Error: \n\n$e\n\n');
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Error: ${e.toString().split(']').last.trim()}',
@@ -153,7 +165,6 @@ class LeaderboardViewModel extends StateNotifier<LeaderboardState> {
 
 final leaderboardProvider =
     StateNotifierProvider<LeaderboardViewModel, LeaderboardState>((ref) {
-      ref.watch(tripRepositoryProvider);
       final leaderboardService = ref.watch(firestoreLeaderboardServiceProvider);
       final profileService = ref.watch(userProfileServiceProvider);
       return LeaderboardViewModel(leaderboardService, profileService, ref);

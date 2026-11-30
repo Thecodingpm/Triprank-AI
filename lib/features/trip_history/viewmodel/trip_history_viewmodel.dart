@@ -68,6 +68,7 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
         trips: trips,
         isLoading: false,
         hasMore: trips.length >= _pageSize,
+        error: null,
       );
       _offset = trips.length;
     } catch (e) {
@@ -94,6 +95,7 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
         trips: [...state.trips, ...newTrips],
         isLoading: false,
         hasMore: newTrips.length >= _pageSize,
+        error: null,
       );
       _offset += newTrips.length;
     } catch (e) {
@@ -103,11 +105,19 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
   }
 
   Future<void> deleteTrip(String tripId) async {
-    final repo = _ref.read(tripRepositoryProvider);
-    await repo.deleteTrip(tripId);
+    try {
+      final repo = _ref.read(tripRepositoryProvider);
+      await repo.deleteTrip(tripId);
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(error: 'Failed to delete trip: $e');
+      }
+      return;
+    }
     if (!mounted) return;
     state = state.copyWith(
       trips: state.trips.where((t) => t.id != tripId).toList(),
+      error: null,
     );
   }
 
@@ -116,7 +126,6 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
 
 final tripHistoryProvider =
     StateNotifierProvider<TripHistoryViewModel, TripHistoryState>((ref) {
-      ref.watch(tripRepositoryProvider);
       final notifier = TripHistoryViewModel(ref);
       // Refresh history whenever a recording session ends (goes back to idle).
       // This ensures a newly saved trip appears immediately without pull-to-refresh.
