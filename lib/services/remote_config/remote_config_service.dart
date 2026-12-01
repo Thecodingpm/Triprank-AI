@@ -43,6 +43,12 @@ class RemoteConfigService {
     final config = FirebaseRemoteConfig.instance;
 
     // Defaults shown while fetch is in progress / fails
+    //
+    // Note: this service's provider (remoteConfigServiceProvider) is never
+    // read anywhere in the app, so these defaults never apply to the shared
+    // FirebaseRemoteConfig.instance in practice. The auto-trip detection
+    // flags are defaulted directly in DriveDetectionCoordinator, which is
+    // what actually runs — see that file instead of here.
     await config.setDefaults({
       'popup_enabled': false,
       'popup_title': '',
@@ -51,16 +57,6 @@ class RemoteConfigService {
       'popup_cta_action': 'url',
       'popup_cta_url': '',
       'popup_id': '',
-      // Native activity-recognition + wake-geofence auto-trip detection
-      // (survives the app being fully closed, unlike the legacy GPS-polling
-      // fallback). Defaulted on here — rather than left to depend on this
-      // key being set in the Remote Config console — because
-      // DriveDetectionCoordinator only ever starts it after the user has
-      // explicitly opted in via Settings/onboarding and granted the
-      // Motion & Fitness / Activity Recognition + "Always" location
-      // permissions; the default here controls capability, not consent.
-      'native_activity_detect': true,
-      'auto_trip_fsm_enabled': true,
     });
 
     await config.setConfigSettings(

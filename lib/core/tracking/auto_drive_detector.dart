@@ -60,6 +60,16 @@ class AutoDriveDetector {
     }
   }
 
+  /// Stops passive GPS monitoring without touching the persisted
+  /// [prefKeyAutoDetectDrives] preference — used when the native tier takes
+  /// over detection. [setEnabled] persists, which would otherwise silently
+  /// clear the user's own opt-in flag the moment native activates, leaving
+  /// auto-detect permanently off from the next cold start onward.
+  void stopForNativeHandoff() {
+    _isEnabled = false;
+    _stopPassiveMonitoring();
+  }
+
   Future<void> setEnabled(bool enabled) async {
     _isEnabled = enabled;
     final prefs = await SharedPreferences.getInstance();

@@ -54,6 +54,28 @@ class DriveDetectionCoordinator {
   Future<void> _init() async {
     try {
       final rc = FirebaseRemoteConfig.instance;
+      // remoteConfigServiceProvider (which would otherwise own these
+      // defaults) is never read anywhere in the app, so setting defaults
+      // there has no effect on this singleton — register them here,
+      // directly before the only fetch that actually runs. Without a
+      // default, an unset/not-yet-fetched key resolves to the SDK's own
+      // bool default (false), which is what silently kept this whole tier
+      // off regardless of what the code intended.
+      await rc.setDefaults({
+        kNativeActivityDetectFlag: true,
+        AutoTripRemoteConfigKeys.fsmEnabled: true,
+      });
+      // The SDK default minimumFetchInterval is 12h, and nothing else in
+      // the app configures it (RemoteConfigService, which would otherwise
+      // own this, is dead code — see remote_config_service.dart). Without
+      // this, a changed flag could take up to 12h to reach a device that
+      // already has a cached value.
+      await rc.setConfigSettings(
+        RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 15),
+          minimumFetchInterval: Duration.zero,
+        ),
+      );
       await rc.fetchAndActivate();
       await _evaluate(rc);
     } catch (e) {
@@ -118,7 +140,7 @@ class DriveDetectionCoordinator {
   }
 
   Future<void> _enableNative() async {
-    await _ref.read(autoDriveDetectorProvider).setEnabled(false);
+    _ref.read(autoDriveDetectorProvider).stopForNativeHandoff();
     await _ref.read(nativeDriveActivityServiceProvider).start();
     _nativeActive = true;
     debugPrint('[DriveCoordinator] Native activity detection ACTIVE.');
