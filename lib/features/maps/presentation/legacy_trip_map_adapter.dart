@@ -202,7 +202,10 @@ class LegacyTripMapAdapter implements ITripMapController {
   }
 
   @override
-  Future<void> setVehiclePosition(MapVehicleState vehicle) async {
+  Future<void> setVehiclePosition(
+    MapVehicleState vehicle, {
+    bool instant = false,
+  }) async {
     _lastVehicleState = vehicle;
 
     if (_isFollowing && _isReady) {

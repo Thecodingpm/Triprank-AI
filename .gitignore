@@ -107,3 +107,6 @@ GoogleService-Info.plist.bak
 
 # Cloud Functions local env
 functions/.env
+
+# Local pre-change source snapshot; keep out of commits.
+.backup-before-heading-fix/

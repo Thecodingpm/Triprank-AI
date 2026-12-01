@@ -57,8 +57,18 @@ abstract interface class ITripMapController {
   /// Incrementally append a clean GPS point to the existing route.
   Future<void> appendRoutePoint(MapCoordinate point);
 
-  /// Update the live vehicle marker position, bearing, and speed.
-  Future<void> setVehiclePosition(MapVehicleState vehicle);
+  /// Update the vehicle marker position, bearing, and speed.
+  ///
+  /// [instant] marks this as a deliberate reposition rather than the next
+  /// sample in a continuous live feed — e.g. trip replay seeking/scrubbing,
+  /// or placing the marker for the first time. Implementations' live-GPS
+  /// safeguards (implausible-jump rejection, stationary-jitter deadband)
+  /// exist only to filter noisy continuous tracking and must not swallow an
+  /// intentional, possibly large, jump: honor it unconditionally.
+  Future<void> setVehiclePosition(
+    MapVehicleState vehicle, {
+    bool instant = false,
+  });
 
   /// Fit the map viewport to encompass the given route coordinates.
   Future<void> fitRoute(List<MapCoordinate> points, {double padding = 40.0});

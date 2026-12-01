@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../tracking/auto_drive_detector.dart';
 import '../tracking/drive_activity_event.dart';
@@ -54,28 +55,66 @@ class DriveDetectionCoordinator {
     try {
       final rc = FirebaseRemoteConfig.instance;
       await rc.fetchAndActivate();
-
-      final nativeEnabled = rc.getBool(kNativeActivityDetectFlag);
-      final fsmEnabled = rc.getBool(AutoTripRemoteConfigKeys.fsmEnabled);
-
-      debugPrint(
-        '[DriveCoordinator] '
-        'native=$nativeEnabled fsm=$fsmEnabled',
-      );
-
-      if (nativeEnabled) {
-        await _enableNative();
-
-        if (fsmEnabled) {
-          await _enableFsm(rc);
-        }
-      }
-      // When both flags are false: AutoDriveDetector continues as-is.
+      await _evaluate(rc);
     } catch (e) {
       debugPrint(
         '[DriveCoordinator] Remote Config error – legacy fallback: $e',
       );
     }
+  }
+
+  /// Re-checks the user's auto-detect preference and starts/stops the
+  /// native tier accordingly. [_init] only runs once at app startup, so
+  /// this must also be called right after the user flips "Auto-Detect
+  /// Drives" in Settings — otherwise turning it on mid-session silently
+  /// enables only the legacy GPS-polling path (which cannot survive the
+  /// app being backgrounded without the screen on, let alone fully
+  /// force-quit) until the next cold start.
+  Future<void> refresh() async {
+    try {
+      await _evaluate(FirebaseRemoteConfig.instance);
+    } catch (e) {
+      debugPrint('[DriveCoordinator] refresh error: $e');
+    }
+  }
+
+  Future<void> _evaluate(FirebaseRemoteConfig rc) async {
+    // The native tier (motion-sensor activity recognition + a wake
+    // geofence that survives full termination) must never start without
+    // the user's own opt-in: it requests Motion & Fitness / Activity
+    // Recognition and "Always" location, which only happens through the
+    // prominent-disclosure flow in Settings / onboarding. Remote Config
+    // only controls whether the CAPABILITY exists, not consent.
+    final prefs = await SharedPreferences.getInstance();
+    final userOptedIn =
+        prefs.getBool(AutoDriveDetector.prefKeyAutoDetectDrives) ?? false;
+
+    if (!userOptedIn) {
+      if (_nativeActive) {
+        await _ref.read(nativeDriveActivityServiceProvider).stop();
+        _recordingStateSub?.close();
+        _recordingStateSub = null;
+        _nativeActive = false;
+        _fsmActive = false;
+        debugPrint('[DriveCoordinator] User opted out — native tier stopped.');
+      }
+      return;
+    }
+
+    final nativeEnabled = rc.getBool(kNativeActivityDetectFlag);
+    final fsmEnabled = rc.getBool(AutoTripRemoteConfigKeys.fsmEnabled);
+    debugPrint(
+      '[DriveCoordinator] optedIn=true native=$nativeEnabled fsm=$fsmEnabled',
+    );
+
+    if (nativeEnabled && !_nativeActive) {
+      await _enableNative();
+      if (fsmEnabled && !_fsmActive) {
+        await _enableFsm(rc);
+      }
+    }
+    // When native is false: AutoDriveDetector (already enabled by the
+    // Settings toggle itself) continues as the fallback.
   }
 
   Future<void> _enableNative() async {
@@ -123,7 +162,9 @@ class DriveDetectionCoordinator {
         if (!wasRecording && isRecording) {
           // Trip just started — clear geofence (car moving, no need for it).
           await nativeService.clearWakeGeofence();
-          debugPrint('[DriveCoordinator] Trip started — wake geofence cleared.');
+          debugPrint(
+            '[DriveCoordinator] Trip started — wake geofence cleared.',
+          );
         } else if (wasRecording && !isRecording) {
           // Trip just ended / idle — plant geofence (car parked).
           await nativeService.plantWakeGeofence();
@@ -134,7 +175,9 @@ class DriveDetectionCoordinator {
     );
 
     _fsmActive = true;
-    debugPrint('[DriveCoordinator] Auto-trip FSM ACTIVE + wake geofence armed.');
+    debugPrint(
+      '[DriveCoordinator] Auto-trip FSM ACTIVE + wake geofence armed.',
+    );
   }
 
   double? _rcDouble(FirebaseRemoteConfig rc, String key) {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
+import 'package:trip_pulse_ai/core/tracking/drive_detection_coordinator.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 
 /// Runs the full automatic-trip-detection opt-in: the permission requests,
@@ -16,6 +17,11 @@ Future<bool> enableAutomaticTrips(BuildContext context, WidgetRef ref) async {
         ref.read(notificationServiceProvider).requestPermission(),
   );
   await ref.read(autoDriveDetectorProvider).setEnabled(enabled);
+  // Picks up the native, survives-termination detector when the capability
+  // is available — without this, opting in from onboarding only reaches
+  // the GPS-polling fallback (which stops working once the app is fully
+  // closed) until the next cold start.
+  await ref.read(driveDetectionCoordinatorProvider).refresh();
   return enabled;
 }
 

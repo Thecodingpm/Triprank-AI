@@ -128,7 +128,10 @@ class _TripMapViewState extends State<TripMapView>
       );
     }
     if (widget.vehicleState != null) {
-      _activeController?.setVehiclePosition(widget.vehicleState!);
+      _activeController?.setVehiclePosition(
+        widget.vehicleState!,
+        instant: true,
+      );
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -177,7 +180,12 @@ class _TripMapViewState extends State<TripMapView>
     if (!widget.smoothVehicleMotion || _displayVehicle == null) {
       _motionController.stop();
       setState(() => _displayVehicle = target);
-      _activeController?.setVehiclePosition(target);
+      // No glide to animate here — either this caller never wants one
+      // (replay seeking/scrubbing, previews) or there's no prior position
+      // to glide from. Mark it instant so the adapter's live-GPS-only
+      // jump/jitter guards don't mistake a deliberate reposition for a
+      // suspicious continuous-tracking sample and silently drop it.
+      _activeController?.setVehiclePosition(target, instant: true);
       return;
     }
     final now = DateTime.now();
@@ -240,7 +248,10 @@ class _TripMapViewState extends State<TripMapView>
               }
               if (becameReady) {
                 if (_displayVehicle != null) {
-                  _mapboxAdapter?.setVehiclePosition(_displayVehicle!);
+                  _mapboxAdapter?.setVehiclePosition(
+                    _displayVehicle!,
+                    instant: true,
+                  );
                 }
                 if (_displayRoute.isNotEmpty) {
                   _mapboxAdapter?.setRoute(
@@ -279,7 +290,10 @@ class _TripMapViewState extends State<TripMapView>
           }
           if (becameReady) {
             if (_displayVehicle != null) {
-              _legacyAdapter?.setVehiclePosition(_displayVehicle!);
+              _legacyAdapter?.setVehiclePosition(
+                _displayVehicle!,
+                instant: true,
+              );
             }
             if (_displayRoute.isNotEmpty) {
               _legacyAdapter?.setRoute(_displayRoute);

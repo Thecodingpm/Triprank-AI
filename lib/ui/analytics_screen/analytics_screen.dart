@@ -106,31 +106,51 @@ class AnalyticsScreen extends ConsumerWidget {
                               const SizedBox(height: 20),
 
                               // ── Score trend chart ──
-                              _SectionHeader(title: 'SCORE TREND'),
+                              _SectionHeader(
+                                title: 'SCORE TREND',
+                                subtitle:
+                                    'Your driver score after each completed trip, most recent on the right.',
+                              ),
                               const SizedBox(height: 12),
                               _ScoreTrendChart(state: state),
                               const SizedBox(height: 28),
 
                               // ── Speed profile chart ──
-                              _SectionHeader(title: 'SPEED PROFILE'),
+                              _SectionHeader(
+                                title: 'SPEED PROFILE',
+                                subtitle:
+                                    'Your speed over time during your most recent trip.',
+                              ),
                               const SizedBox(height: 12),
                               _SpeedProfileChart(state: state),
                               const SizedBox(height: 28),
 
                               // ── Driving events chart ──
-                              _SectionHeader(title: 'DRIVING EVENTS'),
+                              _SectionHeader(
+                                title: 'DRIVING EVENTS',
+                                subtitle:
+                                    'How many times each was detected across trips in this period. Tap a bar for the exact count.',
+                              ),
                               const SizedBox(height: 12),
                               _EventBreakdownChart(state: state),
                               const SizedBox(height: 28),
 
                               // ── Daily distance chart ──
-                              _SectionHeader(title: 'DAILY DISTANCE'),
+                              _SectionHeader(
+                                title: 'DAILY DISTANCE',
+                                subtitle:
+                                    'Distance driven on each day in this period.',
+                              ),
                               const SizedBox(height: 12),
                               _DailyDistanceChart(state: state),
                               const SizedBox(height: 28),
 
                               // ── Score breakdown ──
-                              _SectionHeader(title: 'SCORE BREAKDOWN'),
+                              _SectionHeader(
+                                title: 'SCORE BREAKDOWN',
+                                subtitle:
+                                    'Each category scored 0–100 from this period\'s trips — higher means safer driving in that category.',
+                              ),
                               const SizedBox(height: 12),
                               _ScoreBreakdown(state: state),
                               const SizedBox(height: 40),
@@ -406,18 +426,36 @@ class _StatCard extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
-  const _SectionHeader({required this.title});
+  final String? subtitle;
+  const _SectionHeader({required this.title, this.subtitle});
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: 8,
-        fontWeight: FontWeight.w900,
-        letterSpacing: 2.5,
-        color: Colors.white.withValues(alpha: 0.35),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 8,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.5,
+            color: Colors.white.withValues(alpha: 0.35),
+          ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            subtitle!,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              height: 1.3,
+              color: Colors.white.withValues(alpha: 0.5),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

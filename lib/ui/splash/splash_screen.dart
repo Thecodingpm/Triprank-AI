@@ -66,27 +66,28 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     // 2. Glow blooms slightly after the mark, then settles (0.10 - 0.62)
-    _glowOpacity = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(
-          begin: 0.0,
-          end: 1.0,
-        ).chain(CurveTween(curve: Curves.easeOut)),
-        weight: 45,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(
-          begin: 1.0,
-          end: 0.55,
-        ).chain(CurveTween(curve: Curves.easeInOut)),
-        weight: 55,
-      ),
-    ]).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.10, 0.62),
-      ),
-    );
+    _glowOpacity =
+        TweenSequence<double>([
+          TweenSequenceItem(
+            tween: Tween<double>(
+              begin: 0.0,
+              end: 1.0,
+            ).chain(CurveTween(curve: Curves.easeOut)),
+            weight: 45,
+          ),
+          TweenSequenceItem(
+            tween: Tween<double>(
+              begin: 1.0,
+              end: 0.55,
+            ).chain(CurveTween(curve: Curves.easeInOut)),
+            weight: 55,
+          ),
+        ]).animate(
+          CurvedAnimation(
+            parent: _controller,
+            curve: const Interval(0.10, 0.62),
+          ),
+        );
 
     // 2b. Needle ignition sweep: rises from the dial's zero, overshoots the
     // resting reading slightly, then settles — a quick, mechanical flick
@@ -112,10 +113,7 @@ class _SplashScreenState extends State<SplashScreen>
             weight: 45,
           ),
         ]).animate(
-          CurvedAnimation(
-            parent: _controller,
-            curve: const Interval(0.0, 1.0),
-          ),
+          CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
         );
 
     // 3. Quick fade out into the app (0.72 - 1.0)
@@ -181,7 +179,8 @@ class _SplashScreenState extends State<SplashScreen>
           // (matches the watchdog ceiling) and has at least 2 route points.
           if (age <= const Duration(hours: 2) &&
               checkpoint.routePoints.length >= 2 &&
-              checkpoint.totalDistanceMeters >= 25.0) {
+              checkpoint.totalDistanceMeters >=
+                  TripRecordingViewModel.minTripDistanceMeters) {
             final repo = container.read(tripRepositoryProvider);
             // Check the trip isn't already saved (e.g. a stale checkpoint)
             final existing = await repo.getTripById(checkpoint.tripId);

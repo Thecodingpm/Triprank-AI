@@ -21,6 +21,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_drive_detector.dart';
 import 'package:trip_pulse_ai/core/tracking/auto_tracking_permissions.dart';
+import 'package:trip_pulse_ai/core/tracking/drive_detection_coordinator.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
@@ -726,6 +727,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         await ref
                                             .read(autoDriveDetectorProvider)
                                             .setEnabled(enabled);
+                                        // Picks up the native, survives-
+                                        // termination detector when the
+                                        // capability is available — flipping
+                                        // the preference alone only reaches
+                                        // the GPS-polling fallback until the
+                                        // next cold start otherwise.
+                                        await ref
+                                            .read(
+                                              driveDetectionCoordinatorProvider,
+                                            )
+                                            .refresh();
                                       },
                                     ),
                                   ),

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,16 +13,15 @@ import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
+import 'package:trip_pulse_ai/features/maps/domain/trip_preview_map_style.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puck.dart';
 import 'package:trip_pulse_ai/features/trip_replay/viewmodel/trip_replay_viewmodel.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
-// TEMPORARY — testing only. Lets 3D Route Replay be opened without a Pro
-// subscription while the app is still in production testing. Set back to
-// false before the paywall-removal decision is made / before any real
-// release build.
-const _kDevDisableTripReplayPaywall = true;
+// Hard-gated: non-Pro users see the upgrade screen instead of 3D Route
+// Replay. Was temporarily disabled for testing; re-enabled ahead of release.
+const _kDevDisableTripReplayPaywall = false;
 
 @visibleForTesting
 List<MapCoordinate> replayRouteAtFrame(
@@ -136,13 +137,13 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                     shape: BoxShape.circle,
                     color: const Color(0xFF14171E),
                     border: Border.all(
-                      color: const Color(0xFF1687FF).withValues(alpha: 0.4),
+                      color: Colors.white.withValues(alpha: 0.15),
                       width: 1.5,
                     ),
                   ),
                   child: const Icon(
                     Icons.replay_rounded,
-                    color: Color(0xFF1687FF),
+                    color: Colors.white,
                     size: 34,
                   ),
                 ),
@@ -153,19 +154,23 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1687FF).withValues(alpha: 0.12),
+                    color: TripPreviewMapStyle.amberAccent.withValues(
+                      alpha: 0.12,
+                    ),
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
-                      color: const Color(0xFF1687FF).withValues(alpha: 0.3),
+                      color: TripPreviewMapStyle.amberAccent.withValues(
+                        alpha: 0.3,
+                      ),
                     ),
                   ),
-                  child: const Text(
+                  child: Text(
                     'PRO EXCLUSIVE',
                     style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2,
-                      color: Color(0xFF1687FF),
+                      color: TripPreviewMapStyle.amberAccent,
                     ),
                   ),
                 ),
@@ -192,7 +197,7 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                 const SizedBox(height: 24),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF1687FF),
+                    backgroundColor: Colors.white,
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 28,
@@ -237,7 +242,7 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               CircularProgressIndicator(
-                color: Color(0xFF1687FF),
+                color: Colors.white54,
                 strokeWidth: 2.5,
               ),
               SizedBox(height: 16),
@@ -347,6 +352,7 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                   children: [
                     // Back button
                     GestureDetector(
+                      behavior: HitTestBehavior.opaque,
                       onTap: () => context.pop(),
                       child: Container(
                         width: 40,
@@ -354,7 +360,9 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                         decoration: BoxDecoration(
                           color: const Color(0xCC000000),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFF222838)),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.12),
+                          ),
                         ),
                         child: const Icon(
                           Icons.arrow_back_ios_new,
@@ -364,57 +372,77 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                       ),
                     ),
 
-                    // Title
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC000000),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF222838)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.play_circle_fill_rounded,
-                            size: 14,
-                            color: Color(0xFF1687FF),
+                    // Title — wrapped in an opaque absorber: a plain
+                    // Container's padding doesn't register as a hit on its
+                    // own, so without this a tap that lands just off the
+                    // text (easy to do with a real finger) falls straight
+                    // through to the map below and silently drops out of
+                    // follow mode.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {},
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC000000),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.12),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            DateFormat('MMM d • h:mm a').format(trip.startTime),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.5,
-                              color: Colors.white,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.6),
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            Text(
+                              DateFormat(
+                                'MMM d • h:mm a',
+                              ).format(trip.startTime),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
 
-                    // Speed indicator badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC000000),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFF222838)),
-                      ),
-                      child: Text(
-                        unit.formatSpeed(frame?.speedKmh ?? 0.0),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                          fontStyle: FontStyle.italic,
-                          color: Color(0xFF1687FF),
+                    // Speed indicator
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {},
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC000000),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.12),
+                          ),
+                        ),
+                        child: Text(
+                          unit.formatSpeed(frame?.speedKmh ?? 0.0),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -450,19 +478,11 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xEE11141C),
+                        color: const Color(0xEE111318),
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(
-                          color: const Color(0xFF1687FF).withValues(alpha: 0.6),
-                          width: 1.5,
+                          color: Colors.white.withValues(alpha: 0.12),
                         ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 16,
-                            offset: Offset(0, 6),
-                          ),
-                        ],
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -470,15 +490,14 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                           const Icon(
                             Icons.warning_amber_rounded,
                             size: 16,
-                            color: Color(0xFF1687FF),
+                            color: Colors.white,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             _getEventLabel(_toastEvent!),
                             style: const TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1,
+                              fontWeight: FontWeight.w700,
                               color: Colors.white,
                             ),
                           ),
@@ -494,184 +513,157 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
           if (!_isFollowing)
             Positioned(
               right: 20,
-              bottom: 140,
-              child: FloatingActionButton.small(
-                onPressed: _recenter,
-                backgroundColor: const Color(0xFF1A1F2C),
-                foregroundColor: const Color(0xFF1687FF),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: const BorderSide(color: Color(0xFF2C354B)),
+              bottom: 128,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _recenter,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC000000),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.my_location_rounded,
+                    size: 17,
+                    color: Colors.white,
+                  ),
                 ),
-                child: const Icon(Icons.my_location_rounded, size: 20),
               ),
             ),
 
-          // ── 5. Bottom Playback Controls Bar ──
+          // ── 5. Bottom Playback Controls — iOS Control Center-style capsule ──
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: 24,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              decoration: BoxDecoration(
-                color: const Color(0xEE101217),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF222838), width: 1.5),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x88000000),
-                    blurRadius: 24,
-                    offset: Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Scrubber and Timestamps
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _formatDuration(frame?.elapsed ?? Duration.zero),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white70,
-                        ),
+            left: 0,
+            right: 0,
+            bottom: 28,
+            child: Center(
+              // An opaque absorber around the whole capsule: without it, a
+              // tap that lands on the capsule's own background — just off
+              // the play icon or the slim track, easy to do with a real
+              // finger — isn't claimed by anything here and falls straight
+              // through to the map behind it, silently dropping out of
+              // follow mode. That's what made this feel "glitchy": the
+              // controls worked, but touching near them did something
+              // unrelated and invisible.
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
-                      Text(
-                        _formatDuration(frame?.totalDuration ?? trip.duration),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white38,
-                        ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(22),
                       ),
-                    ],
-                  ),
-
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 4,
-                      activeTrackColor: const Color(0xFF1687FF),
-                      inactiveTrackColor: const Color(0xFF222838),
-                      thumbColor: Colors.white,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 7,
-                      ),
-                      overlayColor: const Color(0x331687FF),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 14,
-                      ),
-                    ),
-                    child: Slider(
-                      value: frame?.progress ?? 0.0,
-                      onChanged: (val) {
-                        ref.read(tripReplayProvider.notifier).seekTo(val);
-                      },
-                    ),
-                  ),
-
-                  // Controls: Skip Prev, Play/Pause, Skip Next, Speed
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      // Skip Prev Event
-                      IconButton(
-                        icon: const Icon(
-                          Icons.skip_previous_rounded,
-                          color: Colors.white70,
-                          size: 24,
-                        ),
-                        onPressed: () {
-                          ref
-                              .read(tripReplayProvider.notifier)
-                              .skipToPreviousEvent();
-                        },
-                      ),
-
-                      // Play / Pause
-                      GestureDetector(
-                        onTap: () {
-                          ref
-                              .read(tripReplayProvider.notifier)
-                              .togglePlayPause();
-                        },
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF1687FF),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            state.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                        ),
-                      ),
-
-                      // Skip Next Event
-                      IconButton(
-                        icon: const Icon(
-                          Icons.skip_next_rounded,
-                          color: Colors.white70,
-                          size: 24,
-                        ),
-                        onPressed: () {
-                          ref
-                              .read(tripReplayProvider.notifier)
-                              .skipToNextEvent();
-                        },
-                      ),
-
-                      // Speed Switcher
-                      GestureDetector(
-                        onTap: () {
-                          ref.read(tripReplayProvider.notifier).cycleSpeed();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF191D28),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFF2C344A)),
-                          ),
-                          child: Text(
-                            state.speed.label,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF1687FF),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            onTap: () {
+                              ref
+                                  .read(tripReplayProvider.notifier)
+                                  .togglePlayPause();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(
+                                state.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              ),
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 90,
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 2,
+                                activeTrackColor: Colors.white,
+                                inactiveTrackColor: Colors.white.withValues(
+                                  alpha: 0.25,
+                                ),
+                                thumbColor: Colors.white,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 4,
+                                ),
+                                overlayColor: Colors.white.withValues(
+                                  alpha: 0.15,
+                                ),
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 10,
+                                ),
+                              ),
+                              child: Slider(
+                                value: frame?.progress ?? 0.0,
+                                // Pausing on grab and resuming on release
+                                // (via the view model's startScrubbing/
+                                // endScrubbing, previously unused) stops the
+                                // drag and the playback ticker from fighting
+                                // over the position at the same time, which
+                                // is what made scrubbing while playing feel
+                                // like it froze.
+                                onChangeStart: (_) {
+                                  ref
+                                      .read(tripReplayProvider.notifier)
+                                      .startScrubbing();
+                                },
+                                onChanged: (val) {
+                                  ref
+                                      .read(tripReplayProvider.notifier)
+                                      .seekTo(val);
+                                },
+                                onChangeEnd: (_) {
+                                  ref
+                                      .read(tripReplayProvider.notifier)
+                                      .endScrubbing();
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          GestureDetector(
+                            onTap: () {
+                              ref
+                                  .read(tripReplayProvider.notifier)
+                                  .cycleSpeed();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Text(
+                                state.speed.label,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ],
       ),
     );
-  }
-
-  String _formatDuration(Duration d) {
-    final m = d.inMinutes;
-    final s = d.inSeconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
   String _getEventLabel(DrivingEvent e) {

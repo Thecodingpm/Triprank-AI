@@ -390,6 +390,7 @@ class MapboxTripMapAdapter implements ITripMapController {
     _mapboxMap = null;
     _isReady = false;
     _isStyleLoaded = false;
+    _startEndMarkersAdded = false;
     _route.clear();
   }
 
@@ -600,7 +601,10 @@ class MapboxTripMapAdapter implements ITripMapController {
   }
 
   @override
-  Future<void> setVehiclePosition(MapVehicleState vehicle) async {
+  Future<void> setVehiclePosition(
+    MapVehicleState vehicle, {
+    bool instant = false,
+  }) async {
     final now = DateTime.now();
     final updateIntervalMs = _lastVehicleUpdateAt == null
         ? 300
@@ -622,7 +626,12 @@ class MapboxTripMapAdapter implements ITripMapController {
 
     // Interpolated display frames have already smoothed the heading. Preserve
     // their exact bearing so the map, route, and Flutter puck share one clock.
-    final t = updateIntervalMs < 100 ? 1.0 : (isDirectionReversal ? 1.0 : 0.8);
+    // An instant reposition (replay seek, initial placement) connects the
+    // heading immediately too — smoothing across a seek jump would turn the
+    // vehicle through whatever angle separates the two unrelated points.
+    final t = instant || updateIntervalMs < 100
+        ? 1.0
+        : (isDirectionReversal ? 1.0 : 0.8);
     final smoothedBearing = VehicleMarkerHelper.interpolateHeading(
       _currentBearing,
       vehicle.bearing,
@@ -638,6 +647,7 @@ class MapboxTripMapAdapter implements ITripMapController {
         followHeading: _cameraMode == MapCameraMode.followHeading,
         isDirectionReversal: isDirectionReversal,
         updateIntervalMs: updateIntervalMs,
+        instant: instant,
       );
     }
   }
@@ -647,12 +657,14 @@ class MapboxTripMapAdapter implements ITripMapController {
     required bool followHeading,
     bool isDirectionReversal = false,
     int? updateIntervalMs,
+    bool instant = false,
   }) async {
     if (!isReady || _mapboxMap == null) return;
     final now = DateTime.now();
 
-    // Responsive camera throttle: bypass on direction reversal, otherwise allow 60fps (16ms)
-    final throttleMs = isDirectionReversal ? 0 : 16;
+    // Responsive camera throttle: bypass on direction reversal or an
+    // instant reposition, otherwise allow 60fps (16ms).
+    final throttleMs = (isDirectionReversal || instant) ? 0 : 16;
     if (now.difference(_lastCameraAnimate).inMilliseconds < throttleMs) {
       return; // Throttle native camera platform calls
     }
@@ -660,7 +672,16 @@ class MapboxTripMapAdapter implements ITripMapController {
     final targetBearing = followHeading ? vehicle.bearing : 0.0;
     final targetPitch = followHeading ? _currentPitch : 0.0;
 
-    if (_lastCameraCenter != null) {
+    // The checks below exist only to filter a noisy *continuous* live-GPS
+    // feed (reject one bad fix, ignore idling jitter) — they must not run
+    // against a deliberate reposition such as trip-replay seeking, where a
+    // large, instantaneous jump is the entire point of the call. Without
+    // this, scrubbing the replay timeline froze the camera/vehicle marker
+    // at the pre-seek spot: the jump's implied speed is enormous (it
+    // covers real trip distance in one ~16ms UI frame instead of the
+    // minutes the trip actually took), so the "implausible GPS jump" guard
+    // silently dropped every seek's camera update.
+    if (_lastCameraCenter != null && !instant) {
       final jumpMeters = _approxMeters(_lastCameraCenter!, vehicle.position);
 
       // Outlier rejection: a single GPS fix placing the vehicle somewhere
@@ -816,6 +837,7 @@ class MapboxTripMapAdapter implements ITripMapController {
   Future<void> setStyle(String styleUri) async {
     if (!isReady) return;
     _isStyleLoaded = false;
+    _startEndMarkersAdded = false;
     try {
       await _mapboxMap!.loadStyleURI(styleUri);
       debugPrint('[Mapbox] style loaded: $styleUri');
@@ -857,6 +879,12 @@ class MapboxTripMapAdapter implements ITripMapController {
   bool _isUpdatingRoute = false;
   bool _pendingRouteUpdate = false;
 
+  /// Whether the start/end marker sources+layers are currently on the
+  /// native map, so repeated route updates (e.g. scrubbing trip replay,
+  /// which calls this many times per second) don't re-probe their
+  /// existence with 4 extra awaited round trips every single call.
+  bool _startEndMarkersAdded = false;
+
   /// Finds the style layer id of the live location puck (the SDK's
   /// built-in `location-indicator` layer), if it has been created yet.
   /// Used to anchor the route trail layers below it so the puck never
@@ -878,6 +906,15 @@ class MapboxTripMapAdapter implements ITripMapController {
     return null;
   }
 
+  /// Applies [_route] (and its colors) to the native map, then — if the
+  /// route changed again while that was in flight — immediately applies
+  /// whatever is current now, repeating until a pass finds nothing new.
+  /// This always converges to the latest scrubbed/driven position as fast
+  /// as the native side can keep up, instead of leaving a stale polyline
+  /// on screen: the previous version re-ran a pending update only after a
+  /// fixed 300ms delay, which during trip-replay scrubbing (many calls per
+  /// second, each with a very different route length) looked like the
+  /// route flickering/snapping to the wrong length while catching up.
   Future<void> _updateRouteSource() async {
     if (!isReady || _route.length < 2) return;
     if (_isUpdatingRoute) {
@@ -885,7 +922,17 @@ class MapboxTripMapAdapter implements ITripMapController {
       return;
     }
     _isUpdatingRoute = true;
+    try {
+      do {
+        _pendingRouteUpdate = false;
+        await _applyRouteUpdate();
+      } while (_pendingRouteUpdate && isReady && _route.length >= 2);
+    } finally {
+      _isUpdatingRoute = false;
+    }
+  }
 
+  Future<void> _applyRouteUpdate() async {
     try {
       final geoJson = jsonEncode({
         'type': 'Feature',
@@ -1000,7 +1047,11 @@ class MapboxTripMapAdapter implements ITripMapController {
         }
       }
 
-      // Add or update subtle start and end markers if enabled
+      // Add or update subtle start and end markers if enabled. Tracked via
+      // _startEndMarkersAdded instead of probing styleSourceExists /
+      // styleLayerExists every call — those are 4 extra awaited round
+      // trips that add up fast when this runs many times a second (e.g.
+      // trip-replay scrubbing).
       if (_theme.showStartEndMarkers && _route.isNotEmpty) {
         final startCoord = _route.first;
         final endCoord = _route.last;
@@ -1023,8 +1074,7 @@ class MapboxTripMapAdapter implements ITripMapController {
           'properties': {},
         });
 
-        final startExists = await style.styleSourceExists(startMarkerSourceId);
-        if (!startExists) {
+        if (!_startEndMarkersAdded) {
           await style.addSource(
             mb.GeoJsonSource(id: startMarkerSourceId, data: startGeoJson),
           );
@@ -1038,16 +1088,6 @@ class MapboxTripMapAdapter implements ITripMapController {
               circleStrokeWidth: 2.0,
             ),
           );
-        } else {
-          await style.setStyleSourceProperty(
-            startMarkerSourceId,
-            'data',
-            startGeoJson,
-          );
-        }
-
-        final endExists = await style.styleSourceExists(endMarkerSourceId);
-        if (!endExists) {
           await style.addSource(
             mb.GeoJsonSource(id: endMarkerSourceId, data: endGeoJson),
           );
@@ -1061,14 +1101,20 @@ class MapboxTripMapAdapter implements ITripMapController {
               circleStrokeWidth: 2.5,
             ),
           );
+          _startEndMarkersAdded = true;
         } else {
+          await style.setStyleSourceProperty(
+            startMarkerSourceId,
+            'data',
+            startGeoJson,
+          );
           await style.setStyleSourceProperty(
             endMarkerSourceId,
             'data',
             endGeoJson,
           );
         }
-      } else {
+      } else if (_startEndMarkersAdded) {
         try {
           if (await style.styleLayerExists(startMarkerLayerId)) {
             await style.removeStyleLayer(startMarkerLayerId);
@@ -1082,19 +1128,14 @@ class MapboxTripMapAdapter implements ITripMapController {
           if (await style.styleSourceExists(endMarkerSourceId)) {
             await style.removeStyleSource(endMarkerSourceId);
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          _startEndMarkersAdded = false;
+        }
       }
     } catch (e) {
       // Graceful fallback: do not crash if style/source is busy or loading
       debugPrint('[Mapbox] route update note: $e');
-    } finally {
-      _isUpdatingRoute = false;
-      if (_pendingRouteUpdate && isReady) {
-        _pendingRouteUpdate = false;
-        Future.delayed(const Duration(milliseconds: 300), () {
-          if (isReady) _updateRouteSource();
-        });
-      }
     }
   }
 
@@ -1132,7 +1173,9 @@ class MapboxTripMapAdapter implements ITripMapController {
     try {
       final prefs = await SharedPreferences.getInstance();
       final pinType = prefs.getString('user_map_pin_type');
-      if (pinType == null || pinType == 'minimal_puck' || pinType == 'default') {
+      if (pinType == null ||
+          pinType == 'minimal_puck' ||
+          pinType == 'default') {
         await _applyPrecisionLocationPuck();
         return;
       }
@@ -1157,7 +1200,9 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (_theme.useNavigationPointer) return;
     try {
       final pinType = identity['pinType'];
-      if (pinType == null || pinType == 'minimal_puck' || pinType == 'default') {
+      if (pinType == null ||
+          pinType == 'minimal_puck' ||
+          pinType == 'default') {
         await _applyPrecisionLocationPuck();
         return;
       }

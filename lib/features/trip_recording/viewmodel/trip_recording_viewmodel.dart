@@ -155,7 +155,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   /// Minimum authoritative distance for a trip to be worth saving. Kept small
   /// so a genuine short hop still saves; it exists only to reject stationary
   /// GPS jitter and immediately-ended recordings.
-  static const double minTripDistanceMeters = 25.0;
+  static const double minTripDistanceMeters = 10.0;
 
   /// Result of the most recent [stopTrip] call, so the UI can show the right
   /// message instead of always blaming a short drive.
