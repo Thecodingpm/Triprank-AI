@@ -55,14 +55,18 @@ void main() {
   });
 
   testWidgets(
-    'a failed load with no local trips shows the first-drive screen',
+    'a failed load with no local trips shows the retry state, not the first-drive hero',
     (tester) async {
       await _pump(tester, [
         dashboardTripsProvider.overrideWith(
           (ref) => Future<List<Trip>>.error(StateError('offline')),
         ),
       ]);
-      expect(find.byType(FirstDriveHero), findsOneWidget);
+      // A load failure must never be presented as "you have never driven" —
+      // that is how a quota/network error used to look like data loss.
+      expect(find.text('COULD NOT LOAD YOUR TRIPS'), findsOneWidget);
+      expect(find.text('RETRY'), findsOneWidget);
+      expect(find.byType(FirstDriveHero), findsNothing);
       expect(find.text('Driver score'), findsNothing);
     },
   );

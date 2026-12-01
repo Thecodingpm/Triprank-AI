@@ -126,6 +126,11 @@ class TripHistoryViewModel extends StateNotifier<TripHistoryState> {
 
 final tripHistoryProvider =
     StateNotifierProvider<TripHistoryViewModel, TripHistoryState>((ref) {
+      // Deliberately watched: the repository provider is rebuilt when the
+      // signed-in account changes. Re-creating the view model here disposes
+      // the old one, which is what stops a delayed response for account A
+      // from writing its trips into account B's history.
+      ref.watch(tripRepositoryProvider);
       final notifier = TripHistoryViewModel(ref);
       // Refresh history whenever a recording session ends (goes back to idle).
       // This ensures a newly saved trip appears immediately without pull-to-refresh.

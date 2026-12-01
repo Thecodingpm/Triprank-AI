@@ -67,7 +67,8 @@ refresh that has no prior answer.
 ### Why the number moved 10 → 25
 In this repo the threshold has been `25.0` since the initial commit
 (`git log -S"metres to save a trip"`), so the "10" you remember is from an
-older/pre-recovery build. The number is now a single constant:
+older/pre-recovery build. **The current working tree sets it back to `10.0`**
+(uncommitted edit that was already present). The number is a single constant,
 `TripRecordingViewModel.minTripDistanceMeters`, used both by the save check and
 the message, so it can never drift again.
 
@@ -79,13 +80,13 @@ Keep a minimum, but understand what it is really doing. A saved trip currently
 needs **all three**:
 
 1. `routePoints.length >= 2`
-2. `totalDistanceMeters >= 25`  (≈ three car lengths)
+2. `totalDistanceMeters >= 10`  (current value; ≈ two car lengths)
 3. `hasGenuineMovement` — speed reached 3 km/h at least once, or the GPS
    stationary lock was legitimately exited.
 
-25 m is already tiny, so the number is not the problem — the **third**
+10 m is already tiny, so the number is not the problem — the **third**
 condition is the risky one. A slow crawl (heavy traffic) can accumulate well
-over 25 m of real distance without ever tripping the speed/stationary-lock
+over 10 m of real distance without ever tripping the speed/stationary-lock
 flag, and the trip gets silently rejected. That is the most likely source of
 "my trip didn't save" reports.
 
@@ -93,16 +94,40 @@ Options (pick one):
 
 - **A (safest, recommended):** drop `hasGenuineMovement` when
   `totalDistanceMeters >= 100` (a real 100 m of movement is not jitter), and
-  keep it only for the 25–100 m band where jitter is plausible.
+  keep it only for the 10–100 m band where jitter is plausible.
 - **B:** keep the logic as-is and accept the occasional false rejection.
-- **C:** make 25 m configurable per user (not recommended — adds surface area).
+- **C:** make the threshold configurable per user (not recommended — adds
+  surface area).
 
 I have **not** changed this yet because it changes what counts as a valid trip;
 it needs your call. See §6.
 
 ---
 
-## 4. Fixes completed in this pass (commit `5396058`)
+## 4. Fixes completed in this pass
+
+### GPS regression fix (found by the test suite, commit pending)
+Raising `stationaryLockMinDisplacementMeters` from 1 m to 3 m was **wrong** and
+has been reverted. At 7 km/h with 1 Hz fixes a car covers only ~2 m per sample,
+so a 3 m bar meant the stationary lock never released and the trip recorded
+nothing — exactly the "my trip didn't save" symptom, caused by the fix meant to
+cure it. Drift protection comes from the 3.5 km/h speed gate plus three
+consecutive samples, not from the distance bar.
+
+Related changes kept:
+- `stationaryLockMaxAccuracyMeters` 35 m → 65 m (urban iOS GPS is routinely
+  40–65 m; the old value silently dropped those fixes).
+- Speed derived from position delta **only when the platform reports no speed**
+  (simulator). A reported speed — including 0.0 — is trusted, so standing GPS
+  drift can no longer look like walking pace.
+- Emergency stops (≤ −5 m/s² ending under 20 km/h) still fire on one sample;
+  ordinary harsh braking needs two, so a single Doppler glitch at cruise no
+  longer costs the driver score.
+- Dashboard error state was unreachable: an `AsyncError` has no value, so the
+  spinner branch matched first. Errors now render "COULD NOT LOAD YOUR TRIPS".
+- Trip history keeps its repository watch: re-creating the view model on
+  account switch is what stops account A's delayed response landing in
+  account B's history.
 
 ### Trip recording
 - `stopTrip()` reports `TripStopOutcome` (`saved` / `tooShort` / `saveFailed`).
@@ -265,3 +290,51 @@ xcrun simctl location stop 4E893E94-B345-42D5-92A4-D7F1E2343D97
 | Routes / auth gating | `lib/routing/app_router.dart` |
 | Notifications | `lib/services/notification_service/notification_service.dart`, `lib/core/notifications/smart_notification_engine.dart` |
 | Test route | `ios/Runner/triprank_test_drive.gpx` |
+
+---
+
+## 10. Security review (2026-12-01)
+
+Reviewed: tracked secrets, full git history, Firestore/Storage rules, Cloud
+Functions auth, Android manifest, iOS ATS, transport, PII logging.
+
+**No breach found.** Specifically:
+
+- No private keys, AWS keys, Stripe keys, GitHub tokens or hardcoded passwords
+  in the working tree **or anywhere in git history** (scanned every commit).
+- `android/key.properties`, `android/app/upload-keystore.jks` and
+  `functions/.env` are git-ignored and were **never** committed.
+- `firestore.rules`: deny-by-default catch-all; no `allow if true`. Premium
+  grants, Play subscription state and raw purchase tokens are server-write-only
+  (`allow write: if false`), so a client cannot grant itself premium. Live
+  location is readable only by accepted, non-blocked friends; abuse reports are
+  write-only.
+- `storage.rules`: per-user trip routes and avatars, owner-only, 5 MB + image
+  MIME cap, deny-by-default catch-all.
+- `revenueCatWebhook` verifies a bearer token from Secret Manager; all callable
+  functions reject unauthenticated callers; `requireAdmin` compares against a
+  server-side email.
+- No `http://` endpoints, no ATS exceptions, no `usesCleartextTraffic`, no
+  `debuggable` builds.
+- No tokens/passwords/emails/coordinates written to logs.
+
+### Recommended hardening (not urgent, not done)
+1. **Restrict the Firebase API keys** (`lib/firebase_options.dart`,
+   `GoogleService-Info.plist`, `google-services.json`) in Google Cloud Console
+   to the app's bundle ID / package + SHA-1. They are public client keys by
+   design, so this is the only thing that stops someone reusing them from
+   another app. Do this in the **new** Firebase project after the migration.
+2. **Enable App Check enforcement** on the callables (`enforceAppCheck: true`
+   in `functions/index.js` `options`). Auth is already required, so this is
+   defence in depth against stolen ID tokens / scripted abuse.
+3. **`android:allowBackup="false"`** in `AndroidManifest.xml`. It currently
+   defaults to `true`, which lets `adb backup` pull the local SQLite trip
+   history (routes = home/work locations).
+4. Rotate the RevenueCat **public** SDK key only if you consider it sensitive;
+   it is designed to be shipped in the app.
+
+### One thing to double-check outside the repo
+Google Play / App Store signing credentials and the `PLAY_SERVICE_ACCOUNT_KEY`
+live in Secret Manager, not here — confirm they belong to the account you are
+migrating to, otherwise subscription verification will keep talking to the old
+project.

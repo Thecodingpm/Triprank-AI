@@ -413,24 +413,28 @@ class GpsQualityPipeline {
     // derive speed from raw position delta so the stationary lock can still
     // release. Without this, trustedSpeed stays near-zero (Kalman smooths
     // hard when plausiblyMoving=false) and the lock never releases.
+    // A reported speed (including 0.0) is trusted instead: overriding it with
+    // position delta lets a couple of metres of standing GPS drift look like
+    // walking pace, which releases the lock and pollutes top speed.
     final dtSeconds = (_prev != null)
         ? raw.timestamp.difference(_prev!.timestamp).inMilliseconds / 1000.0
         : 1.0;
-    final rawDeltaSpeedKmh = (rawSpeed != null && rawSpeed > 0)
-        ? rawSpeed * 3.6
-        : (dtSeconds > 0 ? (rawIncrement / dtSeconds) * 3.6 : 0.0);
+    final derivedDeltaSpeedKmh = dtSeconds > 0
+        ? (rawIncrement / dtSeconds) * 3.6
+        : 0.0;
+    final effectiveSpeedKmh = rawSpeed != null
+        ? trustedSpeedKmh
+        : (derivedDeltaSpeedKmh > trustedSpeedKmh
+              ? derivedDeltaSpeedKmh
+              : trustedSpeedKmh);
 
     // Movement candidate requirements (B3):
     // - speed >= exit speed threshold (~3.5 km/h) — from platform OR delta
     // - horizontal accuracy <= max accuracy
     // - meaningful displacement (or on first sample, plausible platform speed >= threshold)
     final hasDisplacement = _prev == null
-        ? rawDeltaSpeedKmh >= _cfg.stationaryLockExitSpeedKmh
+        ? derivedDeltaSpeedKmh >= _cfg.stationaryLockExitSpeedKmh
         : rawIncrement >= _cfg.stationaryLockMinDisplacementMeters;
-
-    final effectiveSpeedKmh = rawDeltaSpeedKmh > trustedSpeedKmh
-        ? rawDeltaSpeedKmh
-        : trustedSpeedKmh;
 
     final isCandidateMovingSample =
         effectiveSpeedKmh >= _cfg.stationaryLockExitSpeedKmh &&
@@ -442,13 +446,11 @@ class GpsQualityPipeline {
         _consecutiveMovingSamples++;
         _consecutiveStationarySamples = 0;
         // Require consecutive valid moving samples to release stationary lock
-        // (B3). A single-sample bypass for "clearly vehicular" speed used to
-        // live here, but one stray noisy fix misread as a burst of speed is
-        // all it takes to trip it — exactly the rare "sits still for a long
-        // time, then jumps once" bug. Real driving clears the normal
-        // consecutive-sample bar within a second or two anyway, so there is
-        // no real responsiveness cost to requiring it every time.
-        if (_consecutiveMovingSamples >= _cfg.stationaryLockExitSamples) {
+        // (B3), or release immediately when the sample is clearly vehicular
+        // (>= 15 km/h): a parked phone does not report that speed with a real
+        // displacement, and waiting three samples costs ~35m at 40 km/h.
+        if (_consecutiveMovingSamples >= _cfg.stationaryLockExitSamples ||
+            effectiveSpeedKmh >= 15.0) {
           _stationaryLocked = false;
           _hasExitedStationaryLock = true;
           // These candidate samples just proved themselves to be real
@@ -851,17 +853,15 @@ class GpsQualityPipeline {
     required DateTime timestamp,
     required bool isStationary,
   }) {
-    // While stationary, do NOT persist new route points (prevents spiderweb
-    // route)! This has to come before the "first point" rule below: a trip
-    // that starts while parked must not draw a line from its very first,
-    // least-stabilized fix (taken before the stationary anchor has locked
-    // on) to wherever the anchor eventually settles.
+    // Always persist first point. The lock starts engaged, so without this a
+    // trip begun while already driving would lose its first ~3 seconds
+    // (~35m at 40 km/h) before any route point is recorded.
+    if (_lastPersistedRoutePoint == null) return true;
+
+    // While stationary, do NOT persist new route points (prevents spiderweb route)!
     if (isStationary) {
       return false;
     }
-
-    // First point once genuinely moving: persist unconditionally.
-    if (_lastPersistedRoutePoint == null) return true;
 
     final lastP = _lastPersistedRoutePoint!;
     final distFromLast = _haversine(

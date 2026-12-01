@@ -295,12 +295,22 @@ class DrivingAnalyticsEngine {
     final prevSpeedKmh = _prevGpsSpeedMs * 3.6;
 
     // Braking / sudden stop check
-    if (accelMs2 <= AppConstants.harshBrakingThreshold && prevSpeedKmh >= 15.0) {
+    if (accelMs2 <= AppConstants.harshBrakingThreshold &&
+        prevSpeedKmh >= 15.0) {
       _consecutiveGpsBrakeSamples++;
       _consecutiveGpsAccelSamples = 0;
 
-      if (_consecutiveGpsBrakeSamples >= 2) {
-        if (accelMs2 <= AppConstants.suddenStopThreshold) {
+      // An emergency stop is a single, unambiguous physical event — waiting
+      // for a confirmation sample would miss it entirely if the car has
+      // already stopped by the next fix. It must also end at a genuinely low
+      // speed: a Doppler dip at highway cruise is not a stop, and emitting on
+      // that would punish the driver for a GPS glitch. Ordinary harsh braking
+      // still needs two consecutive samples.
+      final isEmergencyStop =
+          accelMs2 <= AppConstants.suddenStopThreshold &&
+          point.speedKmh <= 20.0;
+      if (isEmergencyStop || _consecutiveGpsBrakeSamples >= 2) {
+        if (isEmergencyStop) {
           _emitEvent(
             type: DrivingEventType.suddenStop,
             lat: point.latitude,
@@ -497,7 +507,8 @@ class DrivingAnalyticsEngine {
   double _calculateSmoothnessScore() {
     if (_jerkCount < 5) return 100.0;
 
-    final variance = (_jerkSumSq - (_jerkSum * _jerkSum) / _jerkCount) / (_jerkCount - 1);
+    final variance =
+        (_jerkSumSq - (_jerkSum * _jerkSum) / _jerkCount) / (_jerkCount - 1);
     final stdDev = sqrt(max(0.0, variance));
 
     // Realistic scale: stdDev of 0.2 = 96, stdDev of 0.8 = 84, stdDev of 2.0+ = 60
@@ -510,7 +521,8 @@ class DrivingAnalyticsEngine {
   double _calculateStabilityScore() {
     if (_gyroCount < 5) return 100.0;
 
-    final variance = (_gyroSumSq - (_gyroSum * _gyroSum) / _gyroCount) / (_gyroCount - 1);
+    final variance =
+        (_gyroSumSq - (_gyroSum * _gyroSum) / _gyroCount) / (_gyroCount - 1);
     final stdDev = sqrt(max(0.0, variance));
 
     // Realistic scale: stdDev of 0.05 = 98, stdDev of 0.3 = 86, stdDev of 0.8+ = 60

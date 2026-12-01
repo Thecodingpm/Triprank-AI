@@ -125,10 +125,14 @@ class GpsQualityConfig {
   /// towards releasing stationary lock, and (separately, in
   /// [GpsQualityPipeline._computeTrustedSpeed]) the radius within which a
   /// reported/derived speed is distrusted as GPS noise rather than real
-  /// movement. Ordinary phone GPS commonly drifts several metres between
-  /// samples even standing still, so this must stay well above that noise
-  /// floor — consistent with [stationaryDistanceDeadbandMeters] below, which
-  /// already treats drift up to 15m as "still parked".
+  /// movement.
+  ///
+  /// Keep this small. It gates the stationary-lock exit, so raising it
+  /// silently rejects slow traffic: at 7 km/h with 1 Hz fixes a car covers
+  /// only ~2 m per sample, and a 3 m bar means the lock never releases and
+  /// the trip records nothing. Drift protection comes from the speed gate
+  /// (>= [stationaryLockExitSpeedKmh]) and [stationaryLockExitSamples]
+  /// consecutive samples, not from this distance.
   final double stationaryLockMinDisplacementMeters;
 
   // ── Distance accumulation ──────────────────────────────────────────────────
@@ -212,9 +216,10 @@ class GpsQualityConfig {
     this.stationaryLockEntrySpeedKmh = 3.0,
     this.stationaryLockExitSpeedKmh = 3.5,
     this.stationaryLockEntrySamples = 2,
-    this.stationaryLockExitSamples = 2,
-    this.stationaryLockMaxAccuracyMeters = 65.0, // raised from 35m — iOS urban GPS commonly reports 40-65m in dense areas
-    this.stationaryLockMinDisplacementMeters = 3.0,
+    this.stationaryLockExitSamples = 3,
+    this.stationaryLockMaxAccuracyMeters =
+        65.0, // raised from 35m — iOS urban GPS commonly reports 40-65m in dense areas
+    this.stationaryLockMinDisplacementMeters = 1.0,
     this.minimumDistanceIncrementMeters = 0.5,
     this.routeMinDistanceMeters = 25.0,
     this.routeMaxInterval = const Duration(seconds: 12),
@@ -264,7 +269,8 @@ class GpsQualityConfig {
       stationaryLockExitSpeedKmh: stationaryLockExitSpeedKmh,
       stationaryLockEntrySamples: stationaryLockEntrySamples,
       stationaryLockExitSamples: stationaryLockExitSamples,
-      stationaryLockMaxAccuracyMeters: (stationaryLockMaxAccuracyM != null && stationaryLockMaxAccuracyM > 0)
+      stationaryLockMaxAccuracyMeters:
+          (stationaryLockMaxAccuracyM != null && stationaryLockMaxAccuracyM > 0)
           ? stationaryLockMaxAccuracyM
           : stationaryLockMaxAccuracyMeters,
       stationaryLockMinDisplacementMeters: stationaryLockMinDisplacementMeters,
