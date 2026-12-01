@@ -131,6 +131,8 @@ flutter:
   assets:
     - assets/images/
     - assets/images/paywall/
+    - assets/images/car_markers/
+    - assets/images/car_markers/models/
     - assets/icons/
     - assets/animations/chart_and_data.json
     - assets/animations/earth_connections.json

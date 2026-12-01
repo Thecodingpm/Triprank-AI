@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../domain/glb_model_bounds.dart';
 import '../domain/map_models.dart';
 import '../domain/trip_map_controller.dart';
 import '../domain/route_gradient.dart';
@@ -90,6 +91,14 @@ class MapboxTripMapAdapter implements ITripMapController {
   static const String startMarkerLayerId = 'triprank_start_marker_layer';
   static const String endMarkerSourceId = 'triprank_end_marker_source';
   static const String endMarkerLayerId = 'triprank_end_marker_layer';
+  static const String vehicle3dSourceId = 'triprank_vehicle_3d_source';
+  static const String vehicle3dLayerId = 'triprank_vehicle_3d_layer';
+
+  String? _vehicle3dModelAssetPath;
+  String? _appliedVehicle3dModelAssetPath;
+  bool _vehicle3dLayerAdded = false;
+  bool _isUpdatingVehicle3d = false;
+  bool _pendingVehicle3dUpdate = false;
 
   bool _isStyleLoaded = false;
   bool get isStyleLoaded => _isStyleLoaded;
@@ -258,6 +267,9 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (_route.length >= 2) {
       _updateRouteSource();
     }
+    if (_vehicle3dModelAssetPath != null) {
+      _scheduleVehicle3dUpdate();
+    }
     onStateChanged?.call();
   }
 
@@ -391,6 +403,7 @@ class MapboxTripMapAdapter implements ITripMapController {
     _isReady = false;
     _isStyleLoaded = false;
     _startEndMarkersAdded = false;
+    _vehicle3dLayerAdded = false;
     _route.clear();
   }
 
@@ -423,6 +436,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     _route.clear();
     _customPuckBytes = null;
     _customConeBytes = null;
+    _vehicle3dLayerAdded = false;
+    _appliedVehicle3dModelAssetPath = null;
   }
 
   EdgeInsets _viewportPadding = EdgeInsets.zero;
@@ -641,6 +656,10 @@ class MapboxTripMapAdapter implements ITripMapController {
     _currentBearing = smoothedBearing;
     _lastVehicleState = vehicle.copyWith(bearing: smoothedBearing);
 
+    if (_vehicle3dModelAssetPath != null && isReady && _isStyleLoaded) {
+      _scheduleVehicle3dUpdate();
+    }
+
     if (_isFollowing && isReady) {
       await _animateToVehicle(
         _lastVehicleState!,
@@ -649,6 +668,123 @@ class MapboxTripMapAdapter implements ITripMapController {
         updateIntervalMs: updateIntervalMs,
         instant: instant,
       );
+    }
+  }
+
+  /// Sets (or clears, when null) the Flutter `.glb` asset path used to render
+  /// the live/replay vehicle as a 3D model on the Mapbox map.
+  Future<void> setVehicle3DModel(String? modelAssetPath) async {
+    final normalized = (modelAssetPath == null || modelAssetPath.isEmpty)
+        ? null
+        : modelAssetPath;
+    if (_vehicle3dModelAssetPath == normalized && _vehicle3dLayerAdded) return;
+    _vehicle3dModelAssetPath = normalized;
+    if (!isReady || !_isStyleLoaded || _mapboxMap == null) return;
+    _scheduleVehicle3dUpdate();
+  }
+
+  void _scheduleVehicle3dUpdate() {
+    if (!isReady || !_isStyleLoaded || _mapboxMap == null) return;
+    if (_isUpdatingVehicle3d) {
+      _pendingVehicle3dUpdate = true;
+      return;
+    }
+    _isUpdatingVehicle3d = true;
+    unawaited(_drainVehicle3dUpdates());
+  }
+
+  Future<void> _drainVehicle3dUpdates() async {
+    try {
+      do {
+        _pendingVehicle3dUpdate = false;
+        await _applyVehicle3dUpdate();
+      } while (_pendingVehicle3dUpdate &&
+          isReady &&
+          _isStyleLoaded &&
+          _mapboxMap != null);
+    } finally {
+      _isUpdatingVehicle3d = false;
+    }
+  }
+
+  Future<void> _applyVehicle3dUpdate() async {
+    final map = _mapboxMap;
+    if (map == null || !_isStyleLoaded) return;
+    final style = map.style;
+    final assetPath = _vehicle3dModelAssetPath;
+
+    try {
+      if (assetPath == null) {
+        if (_vehicle3dLayerAdded) {
+          if (await style.styleLayerExists(vehicle3dLayerId)) {
+            await style.removeStyleLayer(vehicle3dLayerId);
+          }
+          if (await style.styleSourceExists(vehicle3dSourceId)) {
+            await style.removeStyleSource(vehicle3dSourceId);
+          }
+          _vehicle3dLayerAdded = false;
+          _appliedVehicle3dModelAssetPath = null;
+        }
+        return;
+      }
+
+      final state = _lastVehicleState;
+      if (state == null) return;
+
+      final pointJson = jsonEncode({
+        'type': 'Point',
+        'coordinates': [state.position.longitude, state.position.latitude],
+      });
+
+      final sourceExists = await style.styleSourceExists(vehicle3dSourceId);
+      if (!sourceExists) {
+        await style.addSource(
+          mb.GeoJsonSource(id: vehicle3dSourceId, data: pointJson),
+        );
+      } else {
+        await style.setStyleSourceProperty(vehicle3dSourceId, 'data', pointJson);
+      }
+
+      final layerExists = await style.styleLayerExists(vehicle3dLayerId);
+      final modelChanged = _appliedVehicle3dModelAssetPath != assetPath;
+
+      if (!layerExists || modelChanged) {
+        if (layerExists) {
+          await style.removeStyleLayer(vehicle3dLayerId);
+        }
+        final modelUri = assetPath.startsWith('asset://')
+            ? assetPath
+            : 'asset://$assetPath';
+        final normalizedScale = await GlbModelBounds.viewportScaleForAsset(
+          modelUri,
+        );
+        final layer = mb.ModelLayer(
+          id: vehicle3dLayerId,
+          sourceId: vehicle3dSourceId,
+          modelId: modelUri,
+          modelType: mb.ModelType.LOCATION_INDICATOR,
+          modelScaleMode: mb.ModelScaleMode.VIEWPORT,
+          modelScale: [normalizedScale, normalizedScale, normalizedScale],
+          modelRotation: [0.0, 0.0, state.bearing],
+          modelCastShadows: true,
+          modelReceiveShadows: true,
+          modelElevationReference: mb.ModelElevationReference.GROUND,
+        );
+        await style.addLayer(layer);
+        _vehicle3dLayerAdded = true;
+        _appliedVehicle3dModelAssetPath = assetPath;
+        // Inform route renderer so future route updates stay anchored beneath
+        // the 3D car layer.
+        annotationLayerHint = vehicle3dLayerId;
+      } else {
+        await style.setStyleLayerProperty(
+          vehicle3dLayerId,
+          'model-rotation',
+          [0.0, 0.0, state.bearing],
+        );
+      }
+    } catch (e) {
+      debugPrint('[Mapbox] 3D vehicle layer error: $e');
     }
   }
 
@@ -838,6 +974,7 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (!isReady) return;
     _isStyleLoaded = false;
     _startEndMarkersAdded = false;
+    _vehicle3dLayerAdded = false;
     try {
       await _mapboxMap!.loadStyleURI(styleUri);
       debugPrint('[Mapbox] style loaded: $styleUri');

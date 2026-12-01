@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trip_pulse_ai/core/analytics/driving_analytics_engine.dart';
 import 'package:trip_pulse_ai/core/analytics/models/driving_event.dart';
@@ -6,6 +10,8 @@ import 'package:trip_pulse_ai/core/gps/gps_service.dart';
 import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
 import 'package:trip_pulse_ai/core/scoring/driver_style_classifier.dart';
 import 'package:trip_pulse_ai/features/maps/data/route_map_matching_service.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
+import 'package:trip_pulse_ai/features/maps/domain/glb_model_bounds.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_detection_config.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/zero_to_sixty_tracker.dart';
@@ -231,6 +237,116 @@ void main() {
       expect(colors!.length, 5);
       expect(colors.first, Colors.green);
       expect(colors.last, Colors.red);
+    });
+
+    test('CarMarkerCatalog loads all 20 3D car models and valid RGBA PNG previews', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final options = await CarMarkerCatalog.loadAvailable();
+      // 1 default option + 20 3D car models
+      expect(options.length, 21);
+      expect(options.first.isDefault, isTrue);
+
+      final models = options.where((o) => !o.isDefault).toList();
+      expect(models.length, 20);
+
+      for (final option in models) {
+        expect(option.has3dModel, isTrue, reason: '${option.id} missing 3D GLB');
+        final glbBytes = await rootBundle.load(option.modelAssetPath!);
+        // Verify glTF binary magic header "glTF" (0x67, 0x6C, 0x54, 0x46)
+        expect(
+          glbBytes.buffer.asUint8List().sublist(0, 4),
+          equals([0x67, 0x6C, 0x54, 0x46]),
+          reason: '${option.modelAssetPath} is not a valid GLB',
+        );
+
+        final pngBytes = (await rootBundle.load(option.assetPath!)).buffer.asUint8List();
+        final codec = await ui.instantiateImageCodec(pngBytes);
+        final frame = await codec.getNextFrame();
+        expect(frame.image.width, greaterThan(0), reason: '${option.assetPath} failed decode');
+        frame.image.dispose();
+        codec.dispose();
+      }
+    });
+
+    test('GlbModelBounds normalizes car scales across mesh sizes and node scales', () {
+      Uint8List buildSyntheticGlb({
+        required List<double> min,
+        required List<double> max,
+        List<double>? nodeScale,
+      }) {
+        final jsonBytes = utf8.encode(
+          jsonEncode({
+            'scene': 0,
+            'scenes': [
+              {
+                'nodes': [0],
+              },
+            ],
+            'nodes': [
+              {
+                'mesh': 0,
+                'scale': ?nodeScale,
+              },
+            ],
+            'meshes': [
+              {
+                'primitives': [
+                  {
+                    'attributes': {'POSITION': 0},
+                  },
+                ],
+              },
+            ],
+            'accessors': [
+              {'min': min, 'max': max},
+            ],
+          }),
+        );
+        final paddedLen = (jsonBytes.length + 3) & ~3;
+        final out = ByteData(20 + paddedLen);
+        out.setUint32(0, 0x46546C67, Endian.little); // "glTF"
+        out.setUint32(4, 2, Endian.little);
+        out.setUint32(8, 20 + paddedLen, Endian.little);
+        out.setUint32(12, paddedLen, Endian.little);
+        out.setUint32(16, 0x4E4F534A, Endian.little); // "JSON"
+        final bytes = out.buffer.asUint8List();
+        bytes.setRange(20, 20 + jsonBytes.length, jsonBytes);
+        for (var i = 20 + jsonBytes.length; i < 20 + paddedLen; i++) {
+          bytes[i] = 0x20;
+        }
+        return bytes;
+      }
+
+      // Standard 4.5m car
+      final standardCar = buildSyntheticGlb(
+        min: [-2.25, 0.0, -1.0],
+        max: [2.25, 1.4, 1.0],
+      );
+      expect(
+        GlbModelBounds.viewportScaleFromBytes(standardCar),
+        closeTo(GlbModelBounds.baseViewportScale, 0.01),
+      );
+
+      // Centimeter-exported 4.5m car (scale 0.01 applied on node)
+      final scaledCmCar = buildSyntheticGlb(
+        min: [-225.0, 0.0, -100.0],
+        max: [225.0, 140.0, 100.0],
+        nodeScale: [0.01, 0.01, 0.01],
+      );
+      expect(
+        GlbModelBounds.viewportScaleFromBytes(scaledCmCar),
+        closeTo(GlbModelBounds.baseViewportScale, 0.01),
+      );
+
+      // 9.0m truck scales down to half of standard car scale
+      final largeTruck = buildSyntheticGlb(
+        min: [-4.5, 0.0, -1.5],
+        max: [4.5, 2.8, 1.5],
+      );
+      expect(
+        GlbModelBounds.viewportScaleFromBytes(largeTruck),
+        closeTo(GlbModelBounds.baseViewportScale * 0.5, 0.01),
+      );
     });
   });
 }

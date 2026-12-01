@@ -19,6 +19,7 @@ import 'package:trip_pulse_ai/ui/ai_coach/ai_coach_screen.dart';
 import 'package:trip_pulse_ai/ui/share_card/share_card_screen.dart';
 import 'package:trip_pulse_ai/ui/notifications/notification_screen.dart';
 import 'package:trip_pulse_ai/ui/avatar_selection/avatar_selection_screen.dart';
+import 'package:trip_pulse_ai/ui/car_marker/car_marker_picker_screen.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/ui/reports_screen/reports_screen.dart';
 import 'package:trip_pulse_ai/ui/night_driving/night_driving_screen.dart';
@@ -61,6 +62,7 @@ class AppRoutes {
   static const shareCard = '/share-card';
   static const notifications = '/notifications';
   static const avatarSelection = '/avatar-selection';
+  static const carMarker = '/car-marker';
   static const reports = '/reports';
   static const nightDriving = '/night-driving';
   static const ecoScore = '/eco-score';
@@ -91,6 +93,7 @@ const _protectedRoutes = {
   AppRoutes.shareCard,
   AppRoutes.notifications,
   AppRoutes.avatarSelection,
+  AppRoutes.carMarker,
   AppRoutes.hud,
   AppRoutes.friends,
   AppRoutes.friendProfile,
@@ -350,6 +353,10 @@ GoRouter createAppRouter({
     GoRoute(
       path: AppRoutes.avatarSelection,
       builder: (context, state) => const AvatarSelectionScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.carMarker,
+      builder: (context, state) => const CarMarkerPickerScreen(),
     ),
     GoRoute(
       path: AppRoutes.reports,

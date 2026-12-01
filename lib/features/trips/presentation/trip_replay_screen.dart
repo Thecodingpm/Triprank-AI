@@ -10,18 +10,21 @@ import 'package:trip_pulse_ai/core/premium/premium_feature.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/core/replay/trip_replay_engine.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_preview_map_style.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
-import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puck.dart';
+import 'package:trip_pulse_ai/features/maps/presentation/car_marker_vehicle_widget.dart';
 import 'package:trip_pulse_ai/features/trip_replay/viewmodel/trip_replay_viewmodel.dart';
+import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
-// Hard-gated: non-Pro users see the upgrade screen instead of 3D Route
-// Replay. Was temporarily disabled for testing; re-enabled ahead of release.
-const _kDevDisableTripReplayPaywall = false;
+// TEMPORARY — testing only. Not publishing yet, so this stays disabled
+// while there's still time to fix things. Set back to false ahead of the
+// real release.
+const _kDevDisableTripReplayPaywall = true;
 
 @visibleForTesting
 List<MapCoordinate> replayRouteAtFrame(
@@ -43,6 +46,27 @@ List<MapCoordinate> replayRouteAtFrame(
   final current = MapCoordinate(frame.latitude, frame.longitude);
   if (visible.isEmpty || visible.last != current) visible.add(current);
   return visible;
+}
+
+/// Slices [RouteVisualization.pointColors] to match the length of whatever
+/// [replayRouteAtFrame] returned for the same frame, so the replay line is
+/// colored by speed exactly like the Dashboard's Latest Drive card and the
+/// trip summary map — instead of the flat color it used to fall back to.
+@visibleForTesting
+List<Color>? replayRouteColorsAtFrame(
+  List<Color>? fullRouteColors,
+  int visibleLength,
+) {
+  if (fullRouteColors == null || fullRouteColors.isEmpty) return null;
+  if (visibleLength <= fullRouteColors.length) {
+    return fullRouteColors.take(visibleLength).toList(growable: false);
+  }
+  // replayRouteAtFrame appends one interpolated "current position" point
+  // beyond the real route — give it the last known color.
+  return [
+    ...fullRouteColors,
+    ...List.filled(visibleLength - fullRouteColors.length, fullRouteColors.last),
+  ];
 }
 
 /// Fullscreen animated route replay using Chunk 8 map architecture.
@@ -293,6 +317,10 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
     final frame = state.currentFrame;
 
     final mapCoords = replayRouteAtFrame(trip.route, frame);
+    final mapColors = replayRouteColorsAtFrame(
+      RouteVisualization.pointColors(trip),
+      mapCoords.length,
+    );
 
     final vehicleState = frame != null
         ? MapVehicleState(
@@ -302,6 +330,8 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
           )
         : null;
 
+    final selectedCar = ref.watch(selectedCarMarkerProvider).asData?.value;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -310,12 +340,16 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
           Positioned.fill(
             child: TripMapView(
               route: mapCoords,
+              routePointColors: mapColors,
+              vehicleModelAssetPath: selectedCar?.modelAssetPath,
               vehicleState: vehicleState,
               cameraMode: _isFollowing
                   ? MapCameraMode.followHeading
                   : MapCameraMode.free,
               showStartEndMarkers: false,
               theme: const TripMapTheme(
+                // Flat fallback for trips without enough points for
+                // per-point speed coloring (see routePointColors above).
                 routeColor: Color(0xFFE8E8E8),
                 routeWidth: 4,
                 routeGlowWidth: 0,
@@ -326,7 +360,7 @@ class _TripReplayScreenState extends ConsumerState<TripReplayScreen>
                 useNavigationPointer: true,
               ),
               vehicleBuilder: (context, vehicle) =>
-                  const AutomotiveLocationPuck(size: 76),
+                  CarMarkerVehicleWidget(bearing: vehicle.bearing, size: 76),
               onMapReady: _onMapReady,
               onGesture: () {
                 if (_isFollowing) {

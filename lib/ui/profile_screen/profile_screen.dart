@@ -741,6 +741,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       },
                                     ),
                                   ),
+                                  const _Divider(),
+                                  _SettingsTile(
+                                    icon: Icons.directions_car_filled_rounded,
+                                    title: 'Car Marker',
+                                    subtitle:
+                                        'Choose how your car looks on the map',
+                                    trailing: const Icon(
+                                      Icons.chevron_right,
+                                      color: Colors.white38,
+                                    ),
+                                    onTap: () =>
+                                        context.push(AppRoutes.carMarker),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 24),

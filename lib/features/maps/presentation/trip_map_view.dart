@@ -43,6 +43,10 @@ class TripMapView extends StatefulWidget {
 
   /// Screen-relative rotation (degrees) for [selfMarkerImage].
   final ValueListenable<double>? selfMarkerRotation;
+
+  /// Optional 3D `.glb` Flutter asset path rendered via Mapbox's ModelLayer
+  /// instead of a 2D marker when Mapbox is active.
+  final String? vehicleModelAssetPath;
   final MapVehicleState? vehicleState;
   final MapCameraMode cameraMode;
   final TripMapTheme theme;
@@ -70,6 +74,7 @@ class TripMapView extends StatefulWidget {
     this.styleUri,
     this.selfMarkerImage,
     this.selfMarkerRotation,
+    this.vehicleModelAssetPath,
     this.vehicleState,
     this.cameraMode = MapCameraMode.free,
     this.theme = TripMapTheme.automotiveDark,
@@ -253,6 +258,7 @@ class _TripMapViewState extends State<TripMapView>
                     instant: true,
                   );
                 }
+                _mapboxAdapter?.setVehicle3DModel(widget.vehicleModelAssetPath);
                 if (_displayRoute.isNotEmpty) {
                   _mapboxAdapter?.setRoute(
                     _displayRoute,
@@ -266,6 +272,7 @@ class _TripMapViewState extends State<TripMapView>
           },
         );
         _mapboxAdapter!.setViewportPadding(widget.viewportPadding);
+        _mapboxAdapter!.setVehicle3DModel(widget.vehicleModelAssetPath);
         debugPrint('[Map] provider=mapbox');
       } catch (e) {
         debugPrint('[Mapbox] token/init error: $e — fallback to legacy');
@@ -320,6 +327,10 @@ class _TripMapViewState extends State<TripMapView>
       _activeController?.setViewportPadding(widget.viewportPadding);
     }
 
+    if (widget.vehicleModelAssetPath != oldWidget.vehicleModelAssetPath) {
+      _mapboxAdapter?.setVehicle3DModel(widget.vehicleModelAssetPath);
+    }
+
     if (widget.cameraMode != oldWidget.cameraMode) {
       if (widget.cameraMode == MapCameraMode.free) {
         _activeController?.stopFollowing();
@@ -366,6 +377,7 @@ class _TripMapViewState extends State<TripMapView>
   @override
   Widget build(BuildContext context) {
     if (_shouldUseMapbox && _mapboxAdapter != null) {
+      final has3dVehicle = widget.vehicleModelAssetPath != null;
       return MapboxTripMapView(
         adapter: _mapboxAdapter!,
         route: _displayRoute,
@@ -384,7 +396,9 @@ class _TripMapViewState extends State<TripMapView>
         customMarkers: widget.customMarkers,
         nativeMarkers: [
           ...widget.nativeMarkers,
-          if (widget.selfMarkerImage != null && _displayVehicle != null)
+          if (!has3dVehicle &&
+              widget.selfMarkerImage != null &&
+              _displayVehicle != null)
             NativeMapMarker(
               id: '__self__',
               coordinate: _displayVehicle!.position,
@@ -393,7 +407,7 @@ class _TripMapViewState extends State<TripMapView>
               glide: false,
             ),
         ],
-        vehicleBuilder: widget.vehicleBuilder,
+        vehicleBuilder: has3dVehicle ? null : widget.vehicleBuilder,
         useNativeLocationPuck: widget.useNativeLocationPuck,
       );
     }

@@ -2,6 +2,7 @@ import 'package:trip_pulse_ai/features/driver_score/viewmodel/driver_score_viewm
 import 'package:trip_pulse_ai/features/trip_history/viewmodel/trip_history_viewmodel.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +19,7 @@ import 'package:trip_pulse_ai/features/maps/domain/map_config.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/map_puck_image_generator.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/live_heading_controller.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
@@ -84,9 +86,6 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // indication anything happened.
   final Map<String, DriveTogetherParticipantState> _lastParticipantStates = {};
 
-  // Cached domain route coordinates to avoid per-build allocations
-  List<MapCoordinate> _cachedDomainRoute = const [];
-  int _cachedRoutePointsLength = -1;
   TripAnalytics? _cachedAnalytics;
   TripScore _cachedLiveScore = TripScore.empty;
 
@@ -103,6 +102,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // matching the first-drive map's pointer. The SDK puck lies flat on the
   // tilted driving map and squashes into an oval.
   Uint8List? _selfMarkerImage;
+  String? _selfVehicleModelAssetPath;
   bool _selfMarkerRotates = true;
   // Map lighting the current pointer image was drawn for; the default
   // pointer has a darker variant for the light daytime map.
@@ -151,24 +151,35 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // with heading; an avatar/emoji badge stays upright.
   Future<void> _loadSelfMarkerImage({required bool forLightMap}) async {
     Uint8List bytes;
+    String? modelAssetPath;
     var rotates = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final pinType = prefs.getString('user_map_pin_type');
-      if (pinType == null ||
-          pinType == 'minimal_puck' ||
-          pinType == 'default') {
-        bytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
-          forLightMap: forLightMap,
-        );
+      final selectedCar = await CarMarkerCatalog.getSelected();
+      modelAssetPath = selectedCar.modelAssetPath;
+      if (!selectedCar.isDefault) {
+        final rawBytes = (await rootBundle.load(
+          selectedCar.assetPath!,
+        )).buffer.asUint8List();
+        bytes = await _normalizeMarkerImageBytes(rawBytes);
       } else {
-        bytes = await MapPuckImageGenerator.generatePuckBytes({
-          'pinType': pinType,
-          'avatarId': prefs.getString('user_avatar_id') ?? 'img1',
-          'pinEmoji': prefs.getString('user_map_pin_emoji') ?? '😎',
-          'pinSkin': prefs.getString('user_map_pin_skin') ?? 'cyber_puck',
-        });
-        rotates = false;
+        final prefs = await SharedPreferences.getInstance();
+        final pinType = prefs.getString('user_map_pin_type');
+        if (pinType == null ||
+            pinType == 'minimal_puck' ||
+            pinType == 'default') {
+          bytes =
+              await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
+                forLightMap: forLightMap,
+              );
+        } else {
+          bytes = await MapPuckImageGenerator.generatePuckBytes({
+            'pinType': pinType,
+            'avatarId': prefs.getString('user_avatar_id') ?? 'img1',
+            'pinEmoji': prefs.getString('user_map_pin_emoji') ?? '😎',
+            'pinSkin': prefs.getString('user_map_pin_skin') ?? 'cyber_puck',
+          });
+          rotates = false;
+        }
       }
     } catch (_) {
       bytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
@@ -178,9 +189,40 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     if (mounted && _selfMarkerForLight == forLightMap) {
       setState(() {
         _selfMarkerImage = bytes;
+        _selfVehicleModelAssetPath = modelAssetPath;
         _selfMarkerRotates = rotates;
       });
     }
+  }
+
+  /// Normalizes 2D custom car PNG markers down to ~96px on their longest edge so
+  /// they match the built-in puck footprint instead of rendering huge at 1:1.
+  static Future<Uint8List> _normalizeMarkerImageBytes(
+    Uint8List rawBytes, {
+    int maxDimension = 96,
+  }) async {
+    final probe = await ui.instantiateImageCodec(rawBytes);
+    final frame = await probe.getNextFrame();
+    final w = frame.image.width;
+    final h = frame.image.height;
+    frame.image.dispose();
+    probe.dispose();
+    if (w <= maxDimension && h <= maxDimension) return rawBytes;
+
+    final targetW = w >= h ? maxDimension : null;
+    final targetH = h > w ? maxDimension : null;
+    final scaledCodec = await ui.instantiateImageCodec(
+      rawBytes,
+      targetWidth: targetW,
+      targetHeight: targetH,
+    );
+    final scaledFrame = await scaledCodec.getNextFrame();
+    final byteData = await scaledFrame.image.toByteData(
+      format: ui.ImageByteFormat.png,
+    );
+    scaledFrame.image.dispose();
+    scaledCodec.dispose();
+    return byteData?.buffer.asUint8List() ?? rawBytes;
   }
 
   @override
@@ -314,14 +356,6 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                   speedKmh: speedometer.currentSpeedKmh,
                 )
               : null);
-
-    if (_cachedRoutePointsLength != recording.routePoints.length) {
-      _cachedRoutePointsLength = recording.routePoints.length;
-      _cachedDomainRoute = recording.routePoints
-          .map((p) => MapCoordinate(p.latitude, p.longitude))
-          .toList(growable: false);
-    }
-    final domainRoute = _cachedDomainRoute;
 
     final mediaQuery = MediaQuery.of(context);
     final screenHeight = mediaQuery.size.height;
@@ -576,6 +610,10 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       }
     }
 
+    final selectedCar = ref.watch(selectedCarMarkerProvider).asData?.value;
+    final vehicleModelAssetPath =
+        selectedCar?.modelAssetPath ?? _selfVehicleModelAssetPath;
+
     final mapLook = _LiveMapLook.forTime(DateTime.now());
     if (_selfMarkerForLight != mapLook.isLight) {
       final targetLight = mapLook.isLight;
@@ -617,7 +655,11 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     styleUri: _LiveMapLook.styleUri,
                     theme: mapLook.theme,
                     showStartEndMarkers: false,
-                    route: domainRoute,
+                    // No trailing route line while actively driving — a
+                    // glance at the phone mid-drive should show the car's
+                    // position and speed, not a drawn trail. The full
+                    // speed-colored route belongs to the post-trip replay.
+                    route: const [],
                     vehicleState: vehicleState,
                     smoothVehicleMotion: true,
                     // The pointer turns with (device heading - camera
@@ -629,6 +671,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     selfMarkerRotation: _selfMarkerRotates
                         ? _selfMarkerRotation
                         : null,
+                    vehicleModelAssetPath: vehicleModelAssetPath,
                     viewportPadding: dynamicViewportPadding,
                     customMarkers: customMarkers,
                     nativeMarkers: participantMarkers,
