@@ -107,3 +107,26 @@ GoogleService-Info.plist.bak
 
 # Cloud Functions local env
 functions/.env
+
+# Local recovery, review, and capture artifacts
+/.backup-before-heading-fix/
+/.firebase/
+/RECOVERY-MANIFEST.json
+/Pasted 09-10-2026 at 22.01.15.textClipping
+/ScreenRecording_10-09-2026 00-21-18_1.MP4
+/triprank animted logo.mp4
+/assets/animations/triprank animted logo.mp4
+
+# Files copied by Finder instead of generated Flutter build files
+/android/local 2.properties
+/ios/Flutter/Debug 2.xcconfig
+/ios/Flutter/Profile 2.xcconfig
+/ios/Flutter/Release 2.xcconfig
+/ios/Flutter/flutter_export_environment [2-5].sh
+/linux/flutter/generated_plugin_registrant 2.cc
+/linux/flutter/generated_plugin_registrant 2.h
+/linux/flutter/generated_plugins 2.cmake
+/windows/flutter/generated_plugin_registrant 2.cc
+/windows/flutter/generated_plugin_registrant 2.h
+/windows/flutter/generated_plugins 2.cmake
+/windows/flutter/generated_plugins 3.cmake
