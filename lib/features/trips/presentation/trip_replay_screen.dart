@@ -21,10 +21,8 @@ import 'package:trip_pulse_ai/features/trip_replay/viewmodel/trip_replay_viewmod
 import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
 
-// TEMPORARY — testing only. Not publishing yet, so this stays disabled
-// while there's still time to fix things. Set back to false ahead of the
-// real release.
-const _kDevDisableTripReplayPaywall = true;
+// Hard paywall active for Trip Replay in release builds.
+const _kDevDisableTripReplayPaywall = false;
 
 @visibleForTesting
 List<MapCoordinate> replayRouteAtFrame(
@@ -65,7 +63,10 @@ List<Color>? replayRouteColorsAtFrame(
   // beyond the real route — give it the last known color.
   return [
     ...fullRouteColors,
-    ...List.filled(visibleLength - fullRouteColors.length, fullRouteColors.last),
+    ...List.filled(
+      visibleLength - fullRouteColors.length,
+      fullRouteColors.last,
+    ),
   ];
 }
 

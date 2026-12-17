@@ -322,7 +322,7 @@ class _LatestDriveRoutePreviewState
       key: ValueKey('preview-map-${route.length}'),
       fit: StackFit.expand,
       children: [
-        // Static route preview map with dedicated label-free automotive styling
+        // Route preview on the normal dark map with street and place labels visible
         IgnorePointer(
           child: TripMapView(
             key: ValueKey('map-${widget.tripId ?? route.first.hashCode}'),
@@ -333,7 +333,7 @@ class _LatestDriveRoutePreviewState
             routePointColors: _effectiveColors,
             initialCenter: initialCenter,
             initialZoom: hasRoute ? 16 : 15,
-            theme: TripPreviewMapStyle.previewTheme,
+            theme: TripPreviewMapStyle.previewTheme.copyWith(hideLabels: false),
             showStartEndMarkers: hasRoute,
             customMarkers: hasRoute
                 ? const []

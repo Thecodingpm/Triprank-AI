@@ -130,7 +130,10 @@ void main() {
         ),
       ];
 
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
       expect(recap.results.length, 2);
       expect(recap.results[0].displayName, 'Ahmad');
       expect(recap.results[1].displayName, 'Ali');
@@ -161,7 +164,10 @@ void main() {
         ),
       );
 
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
       expect(recap.results.length, 4);
       expect(recap.results.map((r) => r.displayName), contains('Driver 4'));
     });
@@ -206,7 +212,10 @@ void main() {
         ),
       ];
 
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
       expect(recap.results.length, 2);
       expect(recap.results[1].hasValidTrip, isFalse);
       expect(recap.results[1].driverIndex, isNull);
@@ -240,9 +249,13 @@ void main() {
         ),
       ];
 
-      final activeConvoyParticipants = participants.where((p) =>
-          p.state != DriveTogetherParticipantState.declined &&
-          p.state != DriveTogetherParticipantState.invited).toList();
+      final activeConvoyParticipants = participants
+          .where(
+            (p) =>
+                p.state != DriveTogetherParticipantState.declined &&
+                p.state != DriveTogetherParticipantState.invited,
+          )
+          .toList();
 
       expect(activeConvoyParticipants.length, 1);
       expect(activeConvoyParticipants.first.userId, 'u1');
@@ -270,7 +283,10 @@ void main() {
         ),
       ];
 
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
       expect(recap.isJustDrive, isTrue);
       expect(recap.session.destination, isNull);
     });
@@ -297,7 +313,10 @@ void main() {
         ),
       ];
 
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
       expect(recap.isJustDrive, isFalse);
       expect(recap.session.destination!.name, 'Packages Mall');
       expect(recap.results.first.isArrived, isTrue);
@@ -503,8 +522,11 @@ void main() {
 
       final highlights = deriveDriveTogetherHighlights([ali, ahmad]);
       for (final h in highlights) {
-        expect(h.winnerNames, isNot(contains('Ali')),
-            reason: 'Ineligible driver cannot win awards');
+        expect(
+          h.winnerNames,
+          isNot(contains('Ali')),
+          reason: 'Ineligible driver cannot win awards',
+        );
       }
     });
 
@@ -617,8 +639,9 @@ void main() {
         hasValidTrip: false,
       );
 
-      final highlights =
-          deriveDriveTogetherHighlights([driverWithoutTelemetry]);
+      final highlights = deriveDriveTogetherHighlights([
+        driverWithoutTelemetry,
+      ]);
       expect(highlights, isEmpty);
     });
 
@@ -696,7 +719,10 @@ void main() {
           hasValidTrip: true,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       final card = DriveTogetherShareCard(recap: recap);
       expect(card.recap.results.first.displayName, 'Ahmad');
@@ -735,13 +761,14 @@ void main() {
           hasValidTrip: true,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -789,13 +816,14 @@ void main() {
           hasValidTrip: true,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -804,7 +832,9 @@ void main() {
       expect(find.textContaining('2 Drivers'), findsOneWidget);
     });
 
-    testWidgets('25. Large group layout collapses without overflow', (tester) async {
+    testWidgets('25. Large group layout collapses without overflow', (
+      tester,
+    ) async {
       final session = createCompletedSession(
         participantIds: List.generate(7, (i) => 'u$i'),
       );
@@ -828,13 +858,14 @@ void main() {
           hasValidTrip: true,
         ),
       );
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -864,13 +895,14 @@ void main() {
           hasValidTrip: true,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -899,13 +931,14 @@ void main() {
           hasValidTrip: true,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -913,7 +946,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('28. Missing participant stat works gracefully', (tester) async {
+    testWidgets('28. Missing participant stat works gracefully', (
+      tester,
+    ) async {
       final session = createCompletedSession();
       final results = [
         const DriveTogetherParticipantResult(
@@ -934,13 +969,14 @@ void main() {
           hasValidTrip: false,
         ),
       ];
-      final recap = DriveTogetherRecap.derive(session: session, results: results);
+      final recap = DriveTogetherRecap.derive(
+        session: session,
+        results: results,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: DriveTogetherShareCard(recap: recap),
-          ),
+          home: Scaffold(body: DriveTogetherShareCard(recap: recap)),
         ),
       );
 
@@ -1050,7 +1086,13 @@ void main() {
         longitude: 74.2660,
         placeId: 'emp_123',
       );
-      expect(DriveTogetherDestination.isValidCoordinate(dest.latitude, dest.longitude), isTrue);
+      expect(
+        DriveTogetherDestination.isValidCoordinate(
+          dest.latitude,
+          dest.longitude,
+        ),
+        isTrue,
+      );
     });
 
     test('39. Just Drive still works', () {
@@ -1095,17 +1137,20 @@ void main() {
       expect(tripA.driveTogetherSessionId, tripB.driveTogetherSessionId);
     });
 
-    test('42. Dashboard Start Trip remains SOLO (null driveTogetherSessionId)', () {
-      final soloTrip = Trip(
-        id: 'solo-1',
-        startTime: DateTime.now(),
-        status: TripStatus.completed,
-        route: const [],
-        events: const [],
-        driveTogetherSessionId: null,
-      );
-      expect(soloTrip.driveTogetherSessionId, isNull);
-    });
+    test(
+      '42. Dashboard Start Trip remains SOLO (null driveTogetherSessionId)',
+      () {
+        final soloTrip = Trip(
+          id: 'solo-1',
+          startTime: DateTime.now(),
+          status: TripStatus.completed,
+          route: const [],
+          events: const [],
+          driveTogetherSessionId: null,
+        );
+        expect(soloTrip.driveTogetherSessionId, isNull);
+      },
+    );
 
     test('43. Existing personal Trip Recap still works', () {
       final trip = Trip(
@@ -1132,14 +1177,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: TripShareCard(trip: trip),
-            ),
+            body: SingleChildScrollView(child: TripShareCard(trip: trip)),
           ),
         ),
       );
 
-      expect(find.text('TRIPRANK'), findsOneWidget);
+      expect(find.text('TripRank'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 

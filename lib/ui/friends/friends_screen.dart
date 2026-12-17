@@ -17,6 +17,7 @@ import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/friends/friend_invite_link_service.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
@@ -71,7 +72,9 @@ class FriendsScreen extends ConsumerStatefulWidget {
 class _FriendsScreenState extends ConsumerState<FriendsScreen> {
   static const _mapStylePreferenceKey = 'friends_map_style';
   ITripMapController? _mapController;
-  _FriendsMapStyle _mapStyle = _FriendsMapStyle.dark;
+  _FriendsMapStyle _mapStyle = _FriendsMapStyle.standard;
+  final Map<String, Object> _standardBasemapConfig =
+      _buildStandardBasemapConfig(DateTime.now());
   final ValueNotifier<double> _deviceHeading = ValueNotifier<double>(0.0);
   StreamSubscription<CompassXEvent>? _compassSubscription;
   final DraggableScrollableController _sheetController =
@@ -96,12 +99,65 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
   // real native GPS puck can't be used since it can't show a fake
   // coordinate. Pre-generated and cached so build() stays synchronous.
   Uint8List? _ownNativeMarkerImage;
+  String? _selfCarOptionId;
+  Uint8List? _selfCarPngBytes;
+  String? _activeOwn3dModelAssetPath;
+  final Map<String, CarMarkerOption> _friendCarOptions = {};
+  final Set<String> _friendCarLookupsInFlight = {};
+  final Map<String, Uint8List> _friendCarPngBytes = {};
 
   Future<void> _refreshOwnNativeMarkerImage() async {
     try {
       final bytes = await MapPuckImageGenerator.generatePuckBytes(_pinIdentity);
       if (mounted) setState(() => _ownNativeMarkerImage = bytes);
     } catch (_) {}
+  }
+
+  Future<void> _syncSelfCarAssets(CarMarkerOption? option) async {
+    final targetId = option?.id ?? CarMarkerOption.defaultOption.id;
+    if (_selfCarOptionId == targetId) return;
+    _selfCarOptionId = targetId;
+    if (option == null ||
+        option.isDefault ||
+        option.has3dModel ||
+        option.assetPath == null) {
+      if (mounted && _selfCarPngBytes != null) {
+        setState(() => _selfCarPngBytes = null);
+      }
+      return;
+    }
+    try {
+      final bytes = await MapPuckImageGenerator.loadCarMarkerBytes(
+        option.assetPath!,
+      );
+      if (mounted && _selfCarOptionId == targetId) {
+        setState(() => _selfCarPngBytes = bytes);
+      }
+    } catch (_) {}
+  }
+
+  void _ensureFriendCarResolved(String? carMarkerId) {
+    if (carMarkerId == null || carMarkerId.isEmpty) return;
+    if (_friendCarOptions.containsKey(carMarkerId) ||
+        _friendCarLookupsInFlight.contains(carMarkerId)) {
+      return;
+    }
+    _friendCarLookupsInFlight.add(carMarkerId);
+    CarMarkerCatalog.optionForId(carMarkerId)
+        .then((option) async {
+          _friendCarOptions[carMarkerId] = option;
+          if (!option.isDefault &&
+              !option.has3dModel &&
+              option.assetPath != null &&
+              !_friendCarPngBytes.containsKey(option.assetPath!)) {
+            final bytes = await MapPuckImageGenerator.loadCarMarkerBytes(
+              option.assetPath!,
+            );
+            _friendCarPngBytes[option.assetPath!] = bytes;
+          }
+          if (mounted) setState(() {});
+        })
+        .whenComplete(() => _friendCarLookupsInFlight.remove(carMarkerId));
   }
 
   @override
@@ -136,6 +192,19 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
         // Updating a notifier rebuilds only the small compass control. Sensor
         // events must never rebuild the native map platform view.
         _deviceHeading.value = smoothed;
+        if (_activeOwn3dModelAssetPath != null) {
+          final sample = ref.read(socialLocationProvider).valueOrNull?.sample;
+          if (sample != null && sample.speedKmh < 3.0) {
+            _mapController?.setVehiclePosition(
+              MapVehicleState(
+                position: MapCoordinate(sample.latitude, sample.longitude),
+                bearing: smoothed,
+                speedKmh: sample.speedKmh,
+              ),
+              instant: true,
+            );
+          }
+        }
       }, onError: (_) {});
     } catch (_) {}
   }
@@ -148,7 +217,6 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
 
   void _handleMapReady(ITripMapController controller) {
     _mapController = controller;
-    controller.setStyle(_mapStyle.uri);
     final sample = ref.read(socialLocationProvider).valueOrNull?.sample;
     if (sample != null) {
       controller.setCamera(
@@ -242,11 +310,27 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     final saved = prefs.getString(_mapStylePreferenceKey);
     final style = _FriendsMapStyle.values.firstWhere(
       (candidate) => candidate.name == saved,
-      orElse: () => _FriendsMapStyle.dark,
+      orElse: () => _FriendsMapStyle.standard,
     );
-    if (!mounted) return;
+    if (!mounted || style == _mapStyle) return;
     setState(() => _mapStyle = style);
     await _mapController?.setStyle(style.uri);
+  }
+
+  static Map<String, Object> _buildStandardBasemapConfig(DateTime now) {
+    final hour = now.hour;
+    final preset = hour >= 7 && hour < 17
+        ? 'day'
+        : hour >= 17 && hour < 19
+        ? 'dusk'
+        : hour >= 5 && hour < 7
+        ? 'dawn'
+        : 'night';
+    return <String, Object>{
+      'lightPreset': preset,
+      'show3dObjects': true,
+      'showPointOfInterestLabels': true,
+    };
   }
 
   Future<void> _centerOnFriend(_FriendLivePin friend) async {
@@ -386,19 +470,43 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
         ? null
         : MapCoordinate(ownSample.latitude, ownSample.longitude);
     final friendsState = ref.watch(friendsProvider);
-    // Real GPS renders through Mapbox's native location puck — same
-    // mechanism as the Active Drive dashboard — so it pans/rotates in
-    // lockstep with the map instead of lagging behind a Flutter overlay
-    // reprojected after each camera move. The developer mock-location tool
-    // can't drive the native puck (it only reflects true device GPS), but
-    // it CAN drive a native PointAnnotation (nativeOwnMarker below) — an
-    // arbitrary-coordinate marker owned by the map engine itself, so it
-    // gets the same zero-lag tracking the real puck has, instead of the
-    // Flutter-overlay marker that kept visibly snapping during a pan.
-    final useNativeOwnPuck = ownSample != null && !ownSample.isMock;
-    final markerImage = _ownNativeMarkerImage;
+    final selectedCar = ref.watch(selectedCarMarkerProvider).asData?.value;
+    final hasCustomCar = selectedCar != null && !selectedCar.isDefault;
+    final rawSelfVehicleModelAssetPath = selectedCar?.modelAssetPath;
+    // Render the 3D .glb car only when moving outdoors (>= 4 km/h); while
+    // parked/indoors, show the 2D puck/avatar so 3D buildings never slice
+    // through a stationary vehicle mesh.
+    final isSelfMovingFor3d = (ownSample?.speedKmh ?? 0.0) >= 4.0;
+    final selfVehicleModelAssetPath =
+        (rawSelfVehicleModelAssetPath != null && isSelfMovingFor3d)
+        ? rawSelfVehicleModelAssetPath
+        : null;
+    _activeOwn3dModelAssetPath = selfVehicleModelAssetPath;
+    if (_selfCarOptionId !=
+        (selectedCar?.id ?? CarMarkerOption.defaultOption.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncSelfCarAssets(selectedCar);
+      });
+    }
+
+    // Real GPS renders through Mapbox's native location puck unless the user
+    // has a 2D custom car sprite or is actively driving their 3D car. When
+    // using a custom car while moving, hide the default blue puck and render
+    // their chosen car instead.
+    final has2dCustomCar = hasCustomCar && rawSelfVehicleModelAssetPath == null;
+    final useNativeOwnPuck =
+        !has2dCustomCar &&
+        selfVehicleModelAssetPath == null &&
+        ownSample != null &&
+        !ownSample.isMock;
+    final markerImage = has2dCustomCar
+        ? _selfCarPngBytes
+        : _ownNativeMarkerImage;
     final nativeOwnMarker =
-        (!useNativeOwnPuck && ownCoordinate != null && markerImage != null)
+        (!useNativeOwnPuck &&
+            selfVehicleModelAssetPath == null &&
+            ownCoordinate != null &&
+            markerImage != null)
         ? NativeMapMarker(
             id: '__triprank_self__',
             coordinate: ownCoordinate,
@@ -407,12 +515,16 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
             // Live compass — pushed straight to the native annotation,
             // throttled, without rebuilding this whole screen on every tick.
             rotationListenable: _deviceHeading,
+            glide: false,
           )
         : null;
     // Fallback only for the brief window before the native marker image has
     // finished generating (or on the legacy flutter_map provider, which has
     // no native annotation layer at all).
-    final ownMarker = (!useNativeOwnPuck && nativeOwnMarker == null)
+    final ownMarker =
+        (!useNativeOwnPuck &&
+            selfVehicleModelAssetPath == null &&
+            nativeOwnMarker == null)
         ? buildOwnLocationMarker(
             location: ownLocation,
             avatarId: _avatarId,
@@ -465,293 +577,366 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     final friendsAreLoading = friendsState.isLoading || presenceState.isLoading;
     final friendsError = friendsState.error ?? presenceState.error;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // ── 1. Fullscreen Automotive Dark Map Canvas ──
-          Positioned.fill(
-            child: TripMapView(
-              initialCenter: ownCoordinate,
-              initialZoom: 14.2,
-              cameraMode: MapCameraMode.free,
-              nativeMarkers: [?nativeOwnMarker],
-              customMarkers: [
-                ?ownMarker,
-                for (final friend in activeFriends)
-                  MapCustomMarker(
-                    id: friend.id,
-                    coordinate: friend.coordinate,
-                    width: 120,
-                    height: 48,
-                    child: _MapFriendPin(
-                      friend: friend,
-                      onTap: () => _centerOnFriend(friend),
-                    ),
-                  ),
-              ],
-              // Real GPS uses the native location puck (see useNativeOwnPuck
-              // above); mock/dev location falls back to the Flutter overlay
-              // avatar marker included in customMarkers.
-              theme: TripMapTheme.automotiveDark.copyWith(
-                showLocationPuck: useNativeOwnPuck,
-              ),
-              useNativeLocationPuck: useNativeOwnPuck,
-              onMapReady: _handleMapReady,
-            ),
+    final extra3dVehicles = <Extra3dVehicleMarker>[];
+    final friendCarNativeMarkers = <NativeMapMarker>[];
+    for (final friend in activeFriends) {
+      final friendCarId = friend.profile?.carMarkerId;
+      _ensureFriendCarResolved(friendCarId);
+      final friendCar = friendCarId == null
+          ? null
+          : _friendCarOptions[friendCarId];
+      if (friendCar == null || friendCar.isDefault) continue;
+      if (friendCar.modelAssetPath != null && friend.speedKmh >= 4.0) {
+        extra3dVehicles.add(
+          Extra3dVehicleMarker(
+            id: friend.id,
+            coordinate: friend.coordinate,
+            bearing: friend.heading,
+            modelAssetPath: friendCar.modelAssetPath!,
           ),
+        );
+      } else if (friendCar.assetPath != null) {
+        final pngBytes = _friendCarPngBytes[friendCar.assetPath!];
+        if (pngBytes != null) {
+          friendCarNativeMarkers.add(
+            NativeMapMarker(
+              id: '__friend_car_${friend.id}',
+              coordinate: friend.coordinate,
+              image: pngBytes,
+              rotationDeg: friend.heading,
+              onTap: () => _centerOnFriend(friend),
+            ),
+          );
+        }
+      }
+    }
 
-          if (ownLocation != null &&
-              ownLocation.status != SocialLocationStatus.ready &&
-              ownLocation.status != SocialLocationStatus.locating)
+    final selfVehicleState =
+        (selfVehicleModelAssetPath != null && ownCoordinate != null)
+        ? MapVehicleState(
+            position: ownCoordinate,
+            bearing: (ownSample!.heading.isFinite && ownSample.speedKmh >= 3.0)
+                ? ownSample.heading
+                : _deviceHeading.value,
+            speedKmh: ownSample.speedKmh,
+          )
+        : null;
+
+    final isStandardLight =
+        _mapStyle == _FriendsMapStyle.standard &&
+        (_standardBasemapConfig['lightPreset'] == 'day' ||
+            _standardBasemapConfig['lightPreset'] == 'dawn');
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isStandardLight
+          ? SystemUiOverlayStyle.dark
+          : SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            // ── 1. Fullscreen Map Canvas (matches Start Trip Standard 3D look) ──
+            Positioned.fill(
+              child: TripMapView(
+                initialCenter: ownCoordinate,
+                initialZoom: 14.2,
+                styleUri: _mapStyle.uri,
+                cameraMode: MapCameraMode.free,
+                vehicleModelAssetPath: selfVehicleModelAssetPath,
+                vehicleState: selfVehicleState,
+                extra3dVehicles: extra3dVehicles,
+                nativeMarkers: [?nativeOwnMarker, ...friendCarNativeMarkers],
+                customMarkers: [
+                  ?ownMarker,
+                  for (final friend in activeFriends)
+                    MapCustomMarker(
+                      id: friend.id,
+                      coordinate: friend.coordinate,
+                      width: 120,
+                      height: 48,
+                      child: _MapFriendPin(
+                        friend: friend,
+                        onTap: () => _centerOnFriend(friend),
+                      ),
+                    ),
+                ],
+                // Real GPS uses the native location puck unless a custom car is
+                // selected; mock/dev location and custom cars render via the 3D
+                // model layer or native annotation markers.
+                theme: TripMapTheme.automotiveDark.copyWith(
+                  showLocationPuck: useNativeOwnPuck,
+                  basemapConfig: _mapStyle == _FriendsMapStyle.standard
+                      ? _standardBasemapConfig
+                      : const {},
+                ),
+                useNativeLocationPuck: useNativeOwnPuck,
+                onMapReady: _handleMapReady,
+              ),
+            ),
+
+            if (ownLocation != null &&
+                ownLocation.status != SocialLocationStatus.ready &&
+                ownLocation.status != SocialLocationStatus.locating)
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 66, 16, 0),
+                  child: _LocationStateBanner(state: ownLocation),
+                ),
+              ),
+
+            // ── 2. Top Floating Overlays ──
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 66, 16, 0),
-                child: _LocationStateBanner(state: ownLocation),
-              ),
-            ),
-
-          // ── 2. Top Floating Overlays ──
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  // Open-Source Cardinal Compass (North / South / East / West)
-                  ValueListenableBuilder<double>(
-                    valueListenable: _deviceHeading,
-                    builder: (context, heading, child) => _MapCompassWidget(
-                      bearing: heading,
-                      onTap: _alignMapToHeading,
-                    ),
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // Ghost Mode — privacy-critical, so it lives here in
-                  // addition to Profile > Settings > Privacy rather than
-                  // only being reachable through a settings menu.
-                  _GhostModeMapButton(
-                    enabled: ref.watch(ghostModeProvider),
-                    onTap: _toggleGhostMode,
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // Recenter GPS Button
-                  _CircleFloatingButton(
-                    icon: Icons.navigation_rounded,
-                    onTap: _recenterMap,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ── 5. Floating Draggable Bottom Sheet ──
-          NotificationListener<DraggableScrollableNotification>(
-            onNotification: (notification) => true,
-            child: DraggableScrollableSheet(
-              controller: _sheetController,
-              initialChildSize: 0.54,
-              minChildSize: 0.16,
-              maxChildSize: 0.88,
-              snap: true,
-              snapSizes: const [0.16, 0.54, 0.88],
-              builder: (context, scrollController) {
-                return Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF111317), // Deep dark sheet
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(32),
-                    ),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        blurRadius: 25,
-                        offset: const Offset(0, -6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    // Open-Source Cardinal Compass (North / South / East / West)
+                    ValueListenableBuilder<double>(
+                      valueListenable: _deviceHeading,
+                      builder: (context, heading, child) => _MapCompassWidget(
+                        bearing: heading,
+                        onTap: _alignMapToHeading,
                       ),
-                    ],
-                  ),
-                  child: SingleChildScrollView(
-                    controller: scrollController,
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(22, 10, 22, 34),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Drag Handle
-                        Center(
-                          child: Container(
-                            width: 38,
-                            height: 4.5,
-                            margin: const EdgeInsets.only(bottom: 14),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
+                    ),
+
+                    const SizedBox(width: 10),
+
+                    // Ghost Mode — privacy-critical, so it lives here in
+                    // addition to Profile > Settings > Privacy rather than
+                    // only being reachable through a settings menu.
+                    _GhostModeMapButton(
+                      enabled: ref.watch(ghostModeProvider),
+                      onTap: _toggleGhostMode,
+                    ),
+
+                    const SizedBox(width: 10),
+
+                    // Recenter GPS Button
+                    _CircleFloatingButton(
+                      icon: Icons.navigation_rounded,
+                      onTap: _recenterMap,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // ── 5. Floating Draggable Bottom Sheet ──
+            NotificationListener<DraggableScrollableNotification>(
+              onNotification: (notification) => true,
+              child: DraggableScrollableSheet(
+                controller: _sheetController,
+                initialChildSize: 0.54,
+                minChildSize: 0.16,
+                maxChildSize: 0.88,
+                snap: true,
+                snapSizes: const [0.16, 0.54, 0.88],
+                builder: (context, scrollController) {
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF111317), // Deep dark sheet
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(32),
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        width: 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.7),
+                          blurRadius: 25,
+                          offset: const Offset(0, -6),
+                        ),
+                      ],
+                    ),
+                    child: SingleChildScrollView(
+                      controller: scrollController,
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(22, 10, 22, 34),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Drag Handle
+                          Center(
+                            child: Container(
+                              width: 38,
+                              height: 4.5,
+                              margin: const EdgeInsets.only(bottom: 14),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
                             ),
                           ),
-                        ),
 
-                        // Header Row: Friends (+)  (Spacer)  🔍  (Avatar)
-                        Row(
-                          children: [
-                            const Text(
-                              'Friends',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Inline Gray (+) Button
-                            GestureDetector(
-                              onTap: _showAddFriendDialog,
-                              child: Container(
-                                width: 26,
-                                height: 26,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFF242730),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.14),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.add_rounded,
+                          // Header Row: Friends (+)  (Spacer)  🔍  (Avatar)
+                          Row(
+                            children: [
+                              const Text(
+                                'Friends',
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
                                   color: Colors.white,
-                                  size: 16,
                                 ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
 
-                            const Spacer(),
-
-                            // Search Button
-                            GestureDetector(
-                              onTap: _showAddFriendDialog,
-                              child: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFF1A1D24),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.08),
+                              // Inline Gray (+) Button
+                              GestureDetector(
+                                onTap: _showAddFriendDialog,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF242730),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.add_rounded,
+                                    color: Colors.white,
+                                    size: 16,
                                   ),
                                 ),
-                                child: const Icon(
-                                  Icons.search_rounded,
-                                  color: Colors.white70,
-                                  size: 19,
+                              ),
+
+                              const Spacer(),
+
+                              // Search Button
+                              GestureDetector(
+                                onTap: _showAddFriendDialog,
+                                child: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF1A1D24),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.search_rounded,
+                                    color: Colors.white70,
+                                    size: 19,
+                                  ),
                                 ),
                               ),
-                            ),
 
-                            const SizedBox(width: 10),
+                              const SizedBox(width: 10),
 
-                            // User Avatar with Badge (opens Map Identity sheet)
-                            GestureDetector(
-                              onTap: _openMapIdentitySheet,
-                              child: Tooltip(
-                                message: 'Customize Pin ($_displayName)',
-                                child: Stack(
-                                  children: [
-                                    _buildUserHeaderAvatar(),
-                                    Positioned(
-                                      top: 0,
-                                      right: 0,
-                                      child: Container(
-                                        width: 13,
-                                        height: 13,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF242730),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: const Color(0xFF111317),
-                                            width: 2,
+                              // User Avatar with Badge (opens Map Identity sheet)
+                              GestureDetector(
+                                onTap: _openMapIdentitySheet,
+                                child: Tooltip(
+                                  message: 'Customize Pin ($_displayName)',
+                                  child: Stack(
+                                    children: [
+                                      _buildUserHeaderAvatar(),
+                                      Positioned(
+                                        top: 0,
+                                        right: 0,
+                                        child: Container(
+                                          width: 13,
+                                          height: 13,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF242730),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: const Color(0xFF111317),
+                                              width: 2,
+                                            ),
                                           ),
-                                        ),
-                                        child: const Center(
-                                          child: Icon(
-                                            Icons.edit_rounded,
-                                            size: 7,
-                                            color: Colors.white,
+                                          child: const Center(
+                                            child: Icon(
+                                              Icons.edit_rounded,
+                                              size: 7,
+                                              color: Colors.white,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          if (requestsState.hasError) ...[
+                            _buildFriendsDataState(
+                              message: 'Couldn\'t load friend requests.',
+                              onRetry: () => ref.invalidate(
+                                incomingFriendRequestsProvider,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ] else if (requestsState.isLoading) ...[
+                            _buildFriendsDataState(
+                              message: 'Loading friend requests…',
+                              isLoading: true,
+                            ),
+                            const SizedBox(height: 20),
+                          ] else if (incomingRequests.isNotEmpty) ...[
+                            _buildIncomingRequests(incomingRequests),
+                            const SizedBox(height: 20),
+                          ],
+
+                          DriveTogetherPanel(friends: friendProfiles),
+                          const SizedBox(height: 20),
+
+                          // ── Content: Empty State vs Friends List ──
+                          if (friendsError != null) ...[
+                            _buildFriendsDataState(
+                              message: 'Couldn\'t load friends. Tap to retry.',
+                              onRetry: () {
+                                ref.invalidate(friendsProvider);
+                                ref.invalidate(friendPresenceProvider);
+                              },
+                            ),
+                          ] else if (friendsAreLoading) ...[
+                            _buildFriendsDataState(
+                              message: 'Loading friends…',
+                              isLoading: true,
+                            ),
+                          ] else if (showEmptyState) ...[
+                            _buildEmptySocialState(),
+                          ] else ...[
+                            _buildActiveFriendsList(
+                              activeFriends,
+                              parkedFriends,
                             ),
                           ],
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        if (requestsState.hasError) ...[
-                          _buildFriendsDataState(
-                            message: 'Couldn\'t load friend requests.',
-                            onRetry: () =>
-                                ref.invalidate(incomingFriendRequestsProvider),
-                          ),
-                          const SizedBox(height: 20),
-                        ] else if (requestsState.isLoading) ...[
-                          _buildFriendsDataState(
-                            message: 'Loading friend requests…',
-                            isLoading: true,
-                          ),
-                          const SizedBox(height: 20),
-                        ] else if (incomingRequests.isNotEmpty) ...[
-                          _buildIncomingRequests(incomingRequests),
-                          const SizedBox(height: 20),
                         ],
-
-                        DriveTogetherPanel(friends: friendProfiles),
-                        const SizedBox(height: 20),
-
-                        // ── Content: Empty State vs Friends List ──
-                        if (friendsError != null) ...[
-                          _buildFriendsDataState(
-                            message: 'Couldn\'t load friends. Tap to retry.',
-                            onRetry: () {
-                              ref.invalidate(friendsProvider);
-                              ref.invalidate(friendPresenceProvider);
-                            },
-                          ),
-                        ] else if (friendsAreLoading) ...[
-                          _buildFriendsDataState(
-                            message: 'Loading friends…',
-                            isLoading: true,
-                          ),
-                        ] else if (showEmptyState) ...[
-                          _buildEmptySocialState(),
-                        ] else ...[
-                          _buildActiveFriendsList(activeFriends, parkedFriends),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
 
-          // ── 6. Live Social Reactions & Throwable Splat Overlay ──
-          Positioned.fill(
-            child: MapReactionsOverlay(controller: _reactionsController),
-          ),
-        ],
+            // ── 6. Live Social Reactions & Throwable Splat Overlay ──
+            Positioned.fill(
+              child: MapReactionsOverlay(controller: _reactionsController),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1328,11 +1513,17 @@ class _ActiveFriendCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '${friend.driveDurationMin}m drive · ${friend.carModel}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.white.withValues(alpha: 0.5),
+                      Flexible(
+                        child: Text(
+                          friend.carModel.isEmpty
+                              ? '${friend.driveDurationMin}m drive'
+                              : '${friend.driveDurationMin}m drive · ${friend.carModel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.white.withValues(alpha: 0.5),
+                          ),
                         ),
                       ),
                     ],
@@ -2350,6 +2541,7 @@ class _FriendLivePin {
   final String initial;
   final String carModel;
   final MapCoordinate coordinate;
+  final double heading;
   final bool isDriving;
   final int speedKmh;
   final int driveDurationMin;
@@ -2364,6 +2556,7 @@ class _FriendLivePin {
     required this.initial,
     required this.carModel,
     required this.coordinate,
+    this.heading = 0.0,
     required this.isDriving,
     required this.speedKmh,
     required this.driveDurationMin,
@@ -2384,7 +2577,7 @@ class _FriendLivePin {
       name: name,
       tag: '',
       initial: name.substring(0, 1).toUpperCase(),
-      carModel: '',
+      carModel: CarMarkerCatalog.displayNameForId(profile.carMarkerId),
       coordinate: fallbackCoordinate,
       isDriving: false,
       speedKmh: 0,
@@ -2407,8 +2600,9 @@ class _FriendLivePin {
       name: name,
       tag: '',
       initial: name.substring(0, 1).toUpperCase(),
-      carModel: '',
+      carModel: CarMarkerCatalog.displayNameForId(profile.carMarkerId),
       coordinate: MapCoordinate(presence.latitude, presence.longitude),
+      heading: presence.heading,
       isDriving: true,
       speedKmh: presence.speedKmh.round(),
       driveDurationMin: 0,
@@ -2425,6 +2619,7 @@ class _FriendLivePin {
     String? initial,
     String? carModel,
     MapCoordinate? coordinate,
+    double? heading,
     bool? isDriving,
     int? speedKmh,
     int? driveDurationMin,
@@ -2439,6 +2634,7 @@ class _FriendLivePin {
       initial: initial ?? this.initial,
       carModel: carModel ?? this.carModel,
       coordinate: coordinate ?? this.coordinate,
+      heading: heading ?? this.heading,
       isDriving: isDriving ?? this.isDriving,
       speedKmh: speedKmh ?? this.speedKmh,
       driveDurationMin: driveDurationMin ?? this.driveDurationMin,
@@ -2601,6 +2797,12 @@ class _CompassRosePainter extends CustomPainter {
 }
 
 enum _FriendsMapStyle {
+  standard(
+    label: 'Standard',
+    description: 'Dynamic day/night 3D map with places and landmarks',
+    icon: Icons.map_rounded,
+    uri: 'mapbox://styles/mapbox/standard',
+  ),
   dark(
     label: 'Dark',
     description: 'Clean streets with less visual noise',

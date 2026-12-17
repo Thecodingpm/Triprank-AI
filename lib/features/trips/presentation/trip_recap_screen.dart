@@ -1,26 +1,29 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:trip_pulse_ai/core/constants/app_constants.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
+import 'package:trip_pulse_ai/features/maps/data/route_map_matching_service.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
 import 'package:trip_pulse_ai/features/maps/domain/map_models.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_controller.dart';
 import 'package:trip_pulse_ai/features/maps/domain/trip_map_theme.dart';
 import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
+import 'package:trip_pulse_ai/features/trips/domain/trip_speed_distribution.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/trip_share_sheet.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/wheelz_drive_summary_card.dart';
 import 'package:trip_pulse_ai/routing/app_router.dart';
-import 'package:trip_pulse_ai/services/review/app_review_service.dart';
 import 'package:trip_pulse_ai/services/automatic_trips/automatic_trips_prompt.dart';
+import 'package:trip_pulse_ai/services/review/app_review_service.dart';
+import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 
-import 'widgets/trip_share_sheet.dart';
-import 'package:trip_pulse_ai/core/scoring/driver_scoring_engine.dart';
-import 'package:trip_pulse_ai/features/trips/domain/route_visualization.dart';
-import 'package:trip_pulse_ai/features/maps/domain/trip_preview_map_style.dart';
-import 'package:trip_pulse_ai/features/maps/data/route_map_matching_service.dart';
-
-/// A factual, share-first summary of a completed drive.
+/// Clean, Wheelz-style summary of a completed drive with hero dark map,
+/// floating telemetry glass card, speed distribution, and Story share action.
 class TripRecapScreen extends ConsumerStatefulWidget {
   final String tripId;
   final Trip? initialTrip;
@@ -40,10 +43,35 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
   ITripMapController? _mapController;
   bool _reviewPrompted = false;
 
+  Vehicle _vehicle = Vehicle.empty;
+  String _displayName = 'Driver';
+  String? _avatarId;
+  CarMarkerOption _carMarker = CarMarkerOption.defaultOption;
+
   @override
   void initState() {
     super.initState();
     _loadTripData();
+    _loadProfileMetadata();
+  }
+
+  Future<void> _loadProfileMetadata() async {
+    try {
+      final profileService = ref.read(userProfileServiceProvider);
+      final results = await Future.wait<Object?>([
+        profileService.getVehicle(),
+        profileService.getDisplayName(),
+        profileService.getAvatarId(),
+        CarMarkerCatalog.getSelected(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _vehicle = results[0] as Vehicle;
+        _displayName = (results[1] as String?) ?? 'Driver';
+        _avatarId = results[2] as String?;
+        _carMarker = results[3] as CarMarkerOption;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadTripData() async {
@@ -116,11 +144,9 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       tripId: trip.id,
       rawRoute: rawCoords,
     );
-    if (!mounted || identical(snapped, rawCoords)) return;
-    // Guard against an empty result from a failed map-matching call — using
-    // an empty route would render a blank map tile.
-    if (snapped.isEmpty) return;
+    if (!mounted || identical(snapped, rawCoords) || snapped.isEmpty) return;
     setState(() => _snappedRoute = snapped);
+    _fitMapRoute();
   }
 
   void _maybePromptReview() {
@@ -128,10 +154,6 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
     _reviewPrompted = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      // Automatic trip detection is offered once, right after the user's
-      // first trip — the moment they've just felt the friction of starting
-      // it by hand. Skip the review ask this visit if that sheet showed,
-      // so the two never stack on top of each other.
       final showedAutoTripsPrompt = await AutomaticTripsPrompt.maybeShow(
         context,
         ref,
@@ -151,14 +173,17 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
 
   void _fitMapRoute() {
     final trip = _trip;
-    if (trip == null || trip.route.isEmpty || _mapController == null) return;
-    _mapController!.fitRoute(
-      trip.route
-          .map((point) => MapCoordinate(point.latitude, point.longitude))
-          .toList(),
-      padding: 44,
-    );
+    if (trip == null || _mapController == null) return;
+    final route =
+        _snappedRoute ??
+        trip.route
+            .map((point) => MapCoordinate(point.latitude, point.longitude))
+            .toList();
+    if (route.length < 2) return;
+    _mapController!.fitRoute(route, padding: 52);
   }
+
+  void _openShare(Trip trip) => TripShareSheet.show(context, trip: trip);
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +211,16 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       );
     }
 
+    final screenSize = MediaQuery.of(context).size;
+    final mapHeight = math.min(
+      450.0,
+      math.max(235.0, screenSize.height * 0.47),
+    );
+    final isCompactWidth = screenSize.width < 360;
+    final horizontalInset = isCompactWidth ? 12.0 : 16.0;
+    final topInset = isCompactWidth ? 10.0 : 14.0;
     final canPop = Navigator.of(context).canPop();
+
     return PopScope(
       canPop: canPop,
       onPopInvokedWithResult: (didPop, _) {
@@ -196,161 +230,215 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Column(
-            children: [
-              _Header(
-                onBack: () => _handleBack(context),
-                onShare: () => TripShareSheet.show(context, trip: trip),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        body: LayoutBuilder(
+          builder: (context, viewport) {
+            return SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: viewport.maxHeight),
+                child: IntrinsicHeight(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        trip.name?.trim().isNotEmpty == true
-                            ? trip.name!.trim()
-                            : 'Drive complete',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.7,
-                        ),
+                      // ── Hero Dark Map + Overlapping Wheelz Summary Card ──
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          SizedBox(
+                            height: mapHeight,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                _HeroRouteMap(
+                                  trip: trip,
+                                  snappedRoute: _snappedRoute,
+                                  isRouteLoading: _isRouteLoading,
+                                  unitSystem: unit.system,
+                                  onMapReady: _onMapReady,
+                                ),
+
+                                // Subtle bottom fade into the dark canvas & floating glass card
+                                const IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0x66000000),
+                                          Colors.transparent,
+                                          Color(0xE6000000),
+                                        ],
+                                        stops: [0.0, 0.44, 1.0],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                // Safe top bar: Back + Driver Identity pill
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  child: SafeArea(
+                                    bottom: false,
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        topInset,
+                                        8,
+                                        topInset,
+                                        0,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          _GlassIconButton(
+                                            tooltip: 'Back',
+                                            icon: Icons
+                                                .arrow_back_ios_new_rounded,
+                                            onPressed: () =>
+                                                _handleBack(context),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: WheelzIdentityPill(
+                                                displayName: _displayName,
+                                                avatarId: _avatarId,
+                                                carMarker: _carMarker,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalInset,
+                              mapHeight - 34,
+                              horizontalInset,
+                              0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                WheelzDriveSummaryCard(
+                                  trip: trip,
+                                  vehicle: _vehicle,
+                                  carMarker: _carMarker,
+                                  unit: unit,
+                                  avatarId: _avatarId,
+                                ),
+                                if (_hasLocations(trip)) ...[
+                                  const SizedBox(height: 12),
+                                  _RouteLocations(trip: trip),
+                                ],
+                                if (AppConstants.driveTogetherEnabled &&
+                                    trip.driveTogetherSessionId != null &&
+                                    trip
+                                        .driveTogetherSessionId!
+                                        .isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  _DriveTogetherRecapBanner(
+                                    sessionId: trip.driveTogetherSessionId!,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        DateFormat(
-                          'EEEE, MMMM d • h:mm a',
-                        ).format(trip.startTime),
-                        style: const TextStyle(
-                          color: Color(0xFF8E8E93),
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      _buildStatsCard(trip, unit),
+
                       const SizedBox(height: 16),
-                      _buildRouteMap(trip),
-                      if (_hasLocations(trip)) ...[
-                        const SizedBox(height: 16),
-                        _RouteLocations(trip: trip),
-                      ],
-                      if (AppConstants.driveTogetherEnabled &&
-                          trip.driveTogetherSessionId != null &&
-                          trip.driveTogetherSessionId!.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        _DriveTogetherRecapBanner(
-                          sessionId: trip.driveTogetherSessionId!,
+                      const Spacer(),
+
+                      // ── Bottom Actions (pinned near bottom safe area) ──
+                      SafeArea(
+                        top: false,
+                        minimum: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalInset,
+                            0,
+                            horizontalInset,
+                            8,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _PrimaryActionsRow(
+                                canReplay: trip.route.length >= 2,
+                                onShare: () => _openShare(trip),
+                                onReplay: () =>
+                                    context.push('/trip-replay/${trip.id}'),
+                              ),
+                              const SizedBox(height: 12),
+                              const Center(
+                                child: Text(
+                                  'Trip summary',
+                                  style: TextStyle(
+                                    color: Color(0xFF52525B),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                      const SizedBox(height: 24),
-                      _buildActions(trip),
+                      ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildStatsCard(Trip trip, UnitState unit) {
-    final analytics = trip.analytics;
-    final distance = trip.distanceKm > 0
-        ? trip.distanceKm
-        : analytics?.totalDistanceKm ?? 0;
-    final maxSpeed = analytics?.maxSpeedKmh ?? _maxRouteSpeed(trip);
-    final minSpeed = _minMovingRouteSpeed(trip);
-    final score = analytics?.overallScore;
-    final grade = score != null ? DriverScoringEngine.gradeForScore(score) : null;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF121212),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF27272A)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              _Stat(
-                label: 'DISTANCE',
-                value: unit.formatDistanceValue(distance),
-                unit: unit.distanceLabelLower,
-              ),
-              const _Divider(),
-              _Stat(
-                label: 'DURATION',
-                value: _durationValue(trip.duration),
-                unit: _durationUnit(trip.duration),
-              ),
-            ],
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 18),
-            child: Divider(height: 1, color: Color(0xFF27272A)),
-          ),
-          Row(
-            children: [
-              _Stat(
-                label: 'MIN SPEED',
-                value: unit.formatSpeedValue(minSpeed),
-                unit: unit.speedLabelLower,
-              ),
-              const _Divider(),
-              _Stat(
-                label: 'MAX SPEED',
-                value: unit.formatSpeedValue(maxSpeed),
-                unit: unit.speedLabelLower,
-              ),
-            ],
-          ),
-          if (score != null) ...[
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Divider(height: 1, color: Color(0xFF27272A)),
-            ),
-            Row(
-              children: [
-                _Stat(
-                  label: 'DRIVER SCORE',
-                  value: score.round().toString(),
-                  unit: 'pts',
-                ),
-                const _Divider(),
-                _Stat(
-                  label: 'GRADE',
-                  value: grade ?? '—',
-                  unit: '',
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  bool _hasLocations(Trip trip) =>
+      (trip.startAddress?.trim().isNotEmpty ?? false) ||
+      (trip.endAddress?.trim().isNotEmpty ?? false);
 
-  Widget _buildRouteMap(Trip trip) {
+  void _handleBack(BuildContext context) {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else if (GoRouter.maybeOf(context) != null) {
+      context.go(AppRoutes.dashboard);
+    }
+  }
+}
+
+class _HeroRouteMap extends StatelessWidget {
+  final Trip trip;
+  final List<MapCoordinate>? snappedRoute;
+  final bool isRouteLoading;
+  final UnitSystem unitSystem;
+  final void Function(ITripMapController) onMapReady;
+
+  const _HeroRouteMap({
+    required this.trip,
+    required this.snappedRoute,
+    required this.isRouteLoading,
+    required this.unitSystem,
+    required this.onMapReady,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     if (trip.route.isEmpty) {
       return Container(
-        height: 300,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF121212),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF27272A)),
-        ),
+        color: const Color(0xFF0B0E14),
         child: Center(
-          child: _isRouteLoading
+          child: isRouteLoading
               ? const CircularProgressIndicator(
                   color: Colors.white,
                   strokeWidth: 2,
@@ -369,275 +457,146 @@ class _TripRecapScreenState extends ConsumerState<TripRecapScreen> {
         ),
       );
     }
-    return Container(
-      height: 220,
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: const Color(0xFF121212),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF27272A)),
-      ),
-      child: Stack(
-        children: [
-          Builder(
-            builder: (context) {
-              final rawCoords = trip.route
-                  .map((point) => MapCoordinate(point.latitude, point.longitude))
-                  .toList();
-              final displayRoute = _snappedRoute ?? rawCoords;
-              final rawColors = RouteVisualization.pointColors(trip);
-              final displayColors =
-                  RouteMapMatchingService.mapColorsToSnappedRoute(
-                    rawColors: rawColors,
-                    snappedLength: displayRoute.length,
-                  );
-              return TripMapView(
-                route: displayRoute,
-                // Green / amber / red by speed (slow / medium / fast).
-                routePointColors: displayColors,
-                cameraMode: MapCameraMode.free,
-                theme: const TripMapTheme(
-                  routeColor: Color(0xFFE8E8E8),
-                  routeWidth: 4,
-                  routeGlowWidth: 0,
-                  outerRouteColor: Color(0xB3000000),
-                  outerRouteWidth: 7,
-                  startMarkerColor: Color(0xFFE8E8E8),
-                  endMarkerColor: TripPreviewMapStyle.amberAccent,
-                  vehicleColor: Color(0xFF1687FF),
-                  showLocationPuck: false,
-                ),
-                showStartEndMarkers: true,
-                onMapReady: _onMapReady,
-              );
-            },
-          ),
-          Positioned(
-            right: 12,
-            bottom: 12,
-            child: _ReplayFab(
-              onPressed: () => context.push('/trip-replay/${trip.id}'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
-  Widget _buildActions(Trip trip) {
-    return SizedBox(
-      width: double.infinity,
-      height: 54,
-      child: FilledButton.icon(
-        onPressed: () => TripShareSheet.show(context, trip: trip),
-        icon: const Icon(Icons.ios_share_rounded, size: 19),
-        label: const Text('Share trip'),
-        style: FilledButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-      ),
-    );
-  }
-
-  double _maxRouteSpeed(Trip trip) {
-    var result = 0.0;
-    for (final point in trip.route) {
-      if (point.speedKmh > result) result = point.speedKmh;
-    }
-    // Cap at 280 km/h to filter GPS glitches from pre-V2-pipeline trips.
-    return result.clamp(0.0, 280.0);
-  }
-
-  double _minMovingRouteSpeed(Trip trip) {
-    final moving = trip.route
-        .map((point) => point.speedKmh)
-        .where((speed) => speed >= 1)
+    final rawCoords = trip.route
+        .map((point) => MapCoordinate(point.latitude, point.longitude))
         .toList();
-    if (moving.isEmpty) return 0;
-    return moving.reduce((a, b) => a < b ? a : b);
-  }
+    final displayRoute = snappedRoute ?? rawCoords;
+    final rawColors = TripSpeedDistribution.routeColorsForSpeed(
+      trip.route,
+      unitSystem: unitSystem,
+    );
+    final displayColors = RouteMapMatchingService.mapColorsToSnappedRoute(
+      rawColors: rawColors,
+      snappedLength: displayRoute.length,
+    );
 
-  bool _hasLocations(Trip trip) =>
-      (trip.startAddress?.trim().isNotEmpty ?? false) ||
-      (trip.endAddress?.trim().isNotEmpty ?? false);
-
-  String _durationValue(Duration duration) {
-    if (duration.inHours > 0) {
-      return '${duration.inHours}:${(duration.inMinutes % 60).toString().padLeft(2, '0')}';
-    }
-    if (duration.inMinutes > 0) return '${duration.inMinutes}';
-    return '${duration.inSeconds}';
-  }
-
-  String _durationUnit(Duration duration) {
-    if (duration.inHours > 0) return 'hrs';
-    if (duration.inMinutes > 0) return 'min';
-    return 'sec';
-  }
-
-  void _handleBack(BuildContext context) {
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    } else if (GoRouter.maybeOf(context) != null) {
-      context.go(AppRoutes.dashboard);
-    }
+    return TripMapView(
+      route: displayRoute,
+      routePointColors: displayColors,
+      cameraMode: MapCameraMode.free,
+      theme: const TripMapTheme(
+        routeColor: Color(0xFFF5B935),
+        routeWidth: 4.5,
+        routeGlowWidth: 0,
+        outerRouteColor: Color(0xCC000000),
+        outerRouteWidth: 7.5,
+        startMarkerColor: Color(0xFF22C55E),
+        endMarkerColor: Color(0xFFEF4444),
+        vehicleColor: Color(0xFF1687FF),
+        showLocationPuck: false,
+      ),
+      showStartEndMarkers: true,
+      onMapReady: onMapReady,
+    );
   }
 }
 
-/// Overlaid on the route map card so the 3D replay entry point is visible
-/// alongside the map itself, with no scrolling required.
-class _ReplayFab extends StatelessWidget {
+class _GlassIconButton extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
   final VoidCallback onPressed;
 
-  const _ReplayFab({required this.onPressed});
+  const _GlassIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      shape: const StadiumBorder(),
-      elevation: 4,
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onPressed,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
-              SizedBox(width: 6),
-              Text(
-                'Replay',
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0xCC0D1016),
+        shape: CircleBorder(
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(icon, color: Colors.white, size: 19),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryActionsRow extends StatelessWidget {
+  final bool canReplay;
+  final VoidCallback onShare;
+  final VoidCallback onReplay;
+
+  const _PrimaryActionsRow({
+    required this.canReplay,
+    required this.onShare,
+    required this.onReplay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: 52,
+            child: FilledButton(
+              onPressed: onShare,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  final VoidCallback onBack;
-  final VoidCallback onShare;
-
-  const _Header({required this.onBack, required this.onShare});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Back',
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-            color: Colors.white,
-          ),
-          const Expanded(
-            child: Text(
-              'Trip summary',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.ios_share_rounded, size: 19),
+                    SizedBox(width: 8),
+                    Text('Share story card'),
+                  ],
+                ),
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Share trip',
-            onPressed: onShare,
-            icon: const Icon(Icons.ios_share_rounded, size: 21),
-            color: Colors.white,
+        ),
+        if (canReplay) ...[
+          const SizedBox(width: 10),
+          SizedBox(
+            height: 52,
+            child: OutlinedButton.icon(
+              onPressed: onReplay,
+              icon: const Icon(Icons.play_arrow_rounded, size: 20),
+              label: const Text('Replay'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                backgroundColor: const Color(0xFF12141A),
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  final String label;
-  final String value;
-  final String unit;
-
-  const _Stat({required this.label, required this.value, required this.unit});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                color: Color(0xFF8E8E93),
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const SizedBox(height: 8),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 29,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.6,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    unit,
-                    style: const TextStyle(
-                      color: Color(0xFF8E8E93),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Divider extends StatelessWidget {
-  const _Divider();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox(
-      height: 50,
-      child: VerticalDivider(width: 1, color: Color(0xFF2C2C2E)),
+      ],
     );
   }
 }
@@ -653,28 +612,31 @@ class _RouteLocations extends StatelessWidget {
     final hasEnd = trip.endAddress?.trim().isNotEmpty ?? false;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF121212),
+        color: const Color(0xFF101216),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF27272A)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Column(
         children: [
           if (hasStart)
             _LocationRow(
-              icon: Icons.radio_button_checked_rounded,
+              dotColor: const Color(0xFF22C55E),
               label: 'Start',
               value: trip.startAddress!.trim(),
             ),
           if (hasStart && hasEnd)
-            const Padding(
-              padding: EdgeInsets.only(left: 14),
-              child: Divider(color: Color(0xFF27272A), height: 24),
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: Divider(
+                color: Colors.white.withValues(alpha: 0.08),
+                height: 22,
+              ),
             ),
           if (hasEnd)
             _LocationRow(
-              icon: Icons.location_on_rounded,
+              dotColor: const Color(0xFFEF4444),
               label: 'Finish',
               value: trip.endAddress!.trim(),
             ),
@@ -685,12 +647,12 @@ class _RouteLocations extends StatelessWidget {
 }
 
 class _LocationRow extends StatelessWidget {
-  final IconData icon;
+  final Color dotColor;
   final String label;
   final String value;
 
   const _LocationRow({
-    required this.icon,
+    required this.dotColor,
     required this.label,
     required this.value,
   });
@@ -701,8 +663,12 @@ class _LocationRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, color: Colors.white70, size: 18),
+          padding: const EdgeInsets.only(top: 5),
+          child: Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -712,17 +678,17 @@ class _LocationRow extends StatelessWidget {
               Text(
                 label,
                 style: const TextStyle(
-                  color: Color(0xFF8E8E93),
-                  fontSize: 12,
+                  color: Color(0xFF9CA3AF),
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 2),
               Text(
                 value,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 15,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w500,
                   height: 1.25,
                 ),

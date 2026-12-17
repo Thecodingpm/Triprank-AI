@@ -786,17 +786,15 @@ class _MapboxTripMapViewState extends State<MapboxTripMapView> {
 
         return Stack(
           children: [
-            // Mapbox Vector Map Widget — native gestures unblocked if interactive
+            // Mapbox Vector Map Widget — native gestures unblocked if interactive.
+            // Follow-mode is dropped from onScrollListener/onZoomListener
+            // below once an actual pan/pinch is confirmed, not from here:
+            // onPointerDown fires for every touch, including a tap that
+            // never turns into a drag (e.g. tapping a marker or an overlay
+            // button), which was stopping the camera from following the
+            // car on a plain tap.
             Listener(
               behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) {
-                if (widget.theme.isInteractive) {
-                  final wasFollowing = widget.adapter.isFollowing;
-                  widget.adapter.stopFollowing();
-                  if (wasFollowing) _seedFreeMarkerAtScreenCenter();
-                  widget.onGesture?.call();
-                }
-              },
               child: mb.MapWidget(
                 key: const ValueKey('triprank_mapbox_map'),
                 styleUri: widget.styleUri ?? widget.theme.darkStyleUri,

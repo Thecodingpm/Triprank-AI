@@ -12,6 +12,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
+import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puck.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/services/location_region/location_region_service.dart';
@@ -26,7 +28,7 @@ import 'package:trip_pulse_ai/ui/onboarding/celebration_reveal.dart';
 import 'package:trip_pulse_ai/ui/onboarding/score_reveal.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_countries.dart';
-import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
+import 'package:trip_pulse_ai/ui/premium_screen/paywall_v2_view.dart';
 import 'package:trip_pulse_ai/ui/vehicle/add_vehicle_screen.dart';
 import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
@@ -56,6 +58,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _ride;
   String _avatar = avatarIds.first;
   String? _customAvatarPath;
+  List<CarMarkerOption> _carOptions = const [CarMarkerOption.defaultOption];
+  CarMarkerOption _selectedCarMarker = CarMarkerOption.defaultOption;
   String? _frequency;
   int? _goal;
   final _name = TextEditingController();
@@ -156,9 +160,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final name = await service.getDisplayName();
     final location = await service.getLocation();
     final avatar = await service.getAvatarId();
+    final carResults = await Future.wait([
+      CarMarkerCatalog.loadAvailable(),
+      CarMarkerCatalog.getSelected(),
+    ]);
+    final loadedCars = carResults[0] as List<CarMarkerOption>;
+    final selectedCar = carResults[1] as CarMarkerOption;
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
+      _carOptions = loadedCars;
+      _selectedCarMarker = selectedCar;
       if (_name.text.isEmpty &&
           name.trim().isNotEmpty &&
           name.trim().toLowerCase() != 'driver') {
@@ -510,7 +522,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         drivingFocus: _goal ?? 0,
         drivingFrequency: _frequency!,
       ),
+      CarMarkerCatalog.setSelected(_selectedCarMarker),
+      service.saveCarMarkerId(_selectedCarMarker.id),
     ]);
+    ref.invalidate(selectedCarMarkerProvider);
     return avatarUploadWarning;
   }
 
@@ -953,7 +968,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         await ref.read(notificationServiceProvider).requestPermission();
       } catch (_) {}
       if (!mounted) return;
-      // Temporarily bypassed for development flow: Onboarding -> Dashboard
+      // Hard paywall: require an active subscription or free trial after onboarding.
       final isPremium =
           kUnlockAllFeaturesForTesting ||
           ref.read(revenueCatServiceProvider).isPremium ||
@@ -1000,8 +1015,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     }
                   });
                 }
-                return EnroadPaywallView(
-                  allowDismiss: true,
+                return PaywallV2View(
+                  allowDismiss: kPaywallTestDismissBuild,
                   onClose: () => Navigator.of(offerContext).pop(),
                 );
               },
@@ -2278,6 +2293,87 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                               ),
                               const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Text(
+                                    'MAP CAR',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _selectedCarMarker.displayName,
+                                    style: const TextStyle(
+                                      color: Color(0xFFE0B556),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 68,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _carOptions.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 10),
+                                  itemBuilder: (context, i) {
+                                    final option = _carOptions[i];
+                                    final selected =
+                                        option.id == _selectedCarMarker.id;
+                                    return GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(
+                                          () => _selectedCarMarker = option,
+                                        );
+                                      },
+                                      child: Container(
+                                        width: 68,
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF141519),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          border: Border.all(
+                                            color: selected
+                                                ? const Color(0xFFE0B556)
+                                                : const Color(0xFF282828),
+                                            width: selected ? 2 : 1,
+                                          ),
+                                        ),
+                                        child: Center(
+                                          child: option.isDefault
+                                              ? const AutomotiveLocationPuck(
+                                                  size: 34,
+                                                )
+                                              : Image.asset(
+                                                  option.assetPath!,
+                                                  fit: BoxFit.contain,
+                                                  errorBuilder: (_, _, _) =>
+                                                      const Icon(
+                                                        Icons
+                                                            .directions_car_filled_rounded,
+                                                        color: Colors.white70,
+                                                        size: 26,
+                                                      ),
+                                                ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 18),
                               if (appleManagedName)
                                 const Center(
                                   child: Text(

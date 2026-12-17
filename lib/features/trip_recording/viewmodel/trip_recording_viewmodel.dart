@@ -19,9 +19,12 @@ import 'package:trip_pulse_ai/features/trip_recording/data/active_trip_checkpoin
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
+import 'package:trip_pulse_ai/features/speedometer/viewmodel/speedometer_viewmodel.dart';
 import 'package:trip_pulse_ai/features/trip_recording/repository/trip_repository.dart';
 
 import 'package:trip_pulse_ai/core/sensors/models/sensor_data.dart';
+import 'package:trip_pulse_ai/core/units/unit_provider.dart';
+import 'package:trip_pulse_ai/services/live_activity/trip_live_activity_service.dart';
 import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 import 'package:geocoding/geocoding.dart';
 
@@ -130,6 +133,14 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
   final TripRepository _repository;
   final NotificationService? _notificationService;
   final DriveTogetherRepository _driveTogetherRepository;
+  final TripLiveActivityService? _liveActivityService;
+  final bool Function()? _readIsImperial;
+  // Speedometer state lives in its own provider (fed directly off the GPS
+  // stream for the live HUD) and outlives this view model across trips, so
+  // nothing else ever clears it — without this, a new trip opened with
+  // whatever current/max/average speed the previous trip (or dev testing)
+  // last left behind, before a single real GPS fix of its own had arrived.
+  final VoidCallback? _resetSpeedometer;
   final ZeroToSixtyTracker _zeroToSixtyTracker = ZeroToSixtyTracker();
   final ActiveTripCheckpointService _checkpointService =
       ActiveTripCheckpointService();
@@ -182,6 +193,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     required TripRepository repository,
     NotificationService? notificationService,
     DriveTogetherRepository? driveTogetherRepository,
+    VoidCallback? resetSpeedometer,
+    TripLiveActivityService? liveActivityService,
+    bool Function()? readIsImperial,
   }) : _gpsService = gpsService,
        _sensorService = sensorService,
        _analyticsEngine = analyticsEngine,
@@ -189,6 +203,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
        _notificationService = notificationService,
        _driveTogetherRepository =
            driveTogetherRepository ?? DriveTogetherRepository(),
+       _resetSpeedometer = resetSpeedometer,
+       _liveActivityService = liveActivityService,
+       _readIsImperial = readIsImperial,
        super(const TripRecordingState());
 
   Future<void> startTrip({
@@ -212,6 +229,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       _autoStopParkingTimer?.cancel();
       _autoStopParkingTimer = null;
       _zeroToSixtyTracker.reset();
+      _resetSpeedometer?.call();
       _analyticsEngine.startTrip();
       _analyticsEngine.suppressGpsMotionEvents = _sensorService.isV2Active;
 
@@ -274,6 +292,17 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       // Tactile confirmation on trip start
       HapticFeedback.mediumImpact();
 
+      unawaited(
+        _liveActivityService?.startTrip(
+          tripId: tripId,
+          startTime: _startTime!,
+          speedKmh: _prevPoint?.speedKmh ?? 0,
+          distanceKm: initialDistKm,
+          elapsed: DateTime.now().difference(_startTime!),
+          isImperial: _readIsImperial?.call() ?? false,
+        ),
+      );
+
       // Listen to GPS updates
       _gpsSubscription = _gpsService.pointStream.listen(_onGpsUpdate);
 
@@ -292,9 +321,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       // Elapsed timer
       _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (state.status == RecordingState.recording && _startTime != null) {
-          state = state.copyWith(
-            elapsed: DateTime.now().difference(_startTime!),
-          );
+          final nextElapsed = DateTime.now().difference(_startTime!);
+          state = state.copyWith(elapsed: nextElapsed);
+          _pushLiveActivityUpdate(elapsed: nextElapsed);
         }
       });
 
@@ -403,6 +432,10 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
       totalDistanceKm: currentDistKm,
       events: _analyticsEngine.events,
       bestZeroToSixtySeconds: _zeroToSixtyTracker.bestSeconds,
+    );
+    _pushLiveActivityUpdate(
+      speedKmh: point.speedKmh,
+      distanceKm: currentDistKm,
     );
 
     if (state.currentTrip != null && _startTime != null) {
@@ -529,6 +562,30 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     }
   }
 
+  void _pushLiveActivityUpdate({
+    double? speedKmh,
+    double? distanceKm,
+    Duration? elapsed,
+    bool? isPaused,
+  }) {
+    final service = _liveActivityService;
+    if (service == null) return;
+    final paused = isPaused ?? (state.status == RecordingState.paused);
+    unawaited(
+      service.updateTrip(
+        speedKmh: speedKmh ?? state.currentSpeedKmh,
+        distanceKm: distanceKm ?? state.totalDistanceKm,
+        elapsed:
+            elapsed ??
+            (_startTime != null
+                ? DateTime.now().difference(_startTime!)
+                : state.elapsed),
+        isPaused: paused,
+        isImperial: _readIsImperial?.call() ?? false,
+      ),
+    );
+  }
+
   void pauseTrip() {
     if (state.status != RecordingState.recording) return;
     HapticFeedback.lightImpact();
@@ -540,6 +597,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _watchdogTimer?.cancel();
     _gpsTimeoutTimer?.cancel();
     state = state.copyWith(status: RecordingState.paused);
+    _pushLiveActivityUpdate(speedKmh: 0, isPaused: true);
   }
 
   void resumeTrip() {
@@ -549,7 +607,9 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _gpsSubscription?.resume();
     _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (state.status == RecordingState.recording && _startTime != null) {
-        state = state.copyWith(elapsed: DateTime.now().difference(_startTime!));
+        final nextElapsed = DateTime.now().difference(_startTime!);
+        state = state.copyWith(elapsed: nextElapsed);
+        _pushLiveActivityUpdate(elapsed: nextElapsed);
       }
     });
     // Restart watchdogs with their full durations — pause resets the clock.
@@ -561,6 +621,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     });
     _resetGpsTimeout();
     state = state.copyWith(status: RecordingState.recording);
+    _pushLiveActivityUpdate(isPaused: false);
   }
 
   Future<Trip?> stopTrip() async {
@@ -575,6 +636,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
 
     _autoStopParkingTimer?.cancel();
     _autoStopParkingTimer = null;
+    unawaited(_liveActivityService?.endTrip());
     await _gpsService.stopTracking();
     await _sensorService.stopListening();
     _gpsSubscription?.cancel();
@@ -744,6 +806,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
 
     _autoStopParkingTimer?.cancel();
     _autoStopParkingTimer = null;
+    unawaited(_liveActivityService?.endTrip());
     await _gpsService.stopTracking();
     await _sensorService.stopListening();
     _gpsSubscription?.cancel();
@@ -755,6 +818,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     unawaited(_checkpointService.clearCheckpoint());
     // Reset analytics engine so stale events don't bleed into the next trip
     _analyticsEngine.reset();
+    _resetSpeedometer?.call();
 
     await _leaveDriveTogetherSessionSafely(driveTogetherSessionId);
 
@@ -784,6 +848,7 @@ class TripRecordingViewModel extends StateNotifier<TripRecordingState> {
     _elapsedTimer?.cancel();
     _watchdogTimer?.cancel();
     _gpsTimeoutTimer?.cancel();
+    unawaited(_liveActivityService?.endTrip());
     unawaited(_checkpointService.clearCheckpoint());
     super.dispose();
   }
@@ -917,5 +982,8 @@ final tripRecordingProvider =
         repository: ref.watch(tripRepositoryProvider),
         notificationService: ref.watch(notificationServiceProvider),
         driveTogetherRepository: ref.watch(driveTogetherRepositoryProvider),
+        resetSpeedometer: () => ref.read(speedometerProvider.notifier).reset(),
+        liveActivityService: TripLiveActivityService.instance,
+        readIsImperial: () => ref.read(unitProvider).isImperial,
       );
     });

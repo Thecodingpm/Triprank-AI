@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _kBgDark = Color(0xFF101018);
 const _kCardDark = Color(0xFF191926);
 const _kBorderDark = Color(0xFF262638);
-const _kAmber = Color(0xFFFFB800);
+const _kIosBlue = Color(0xFF0A84FF);
 const _kPurple = Color(0xFF7C6FF7);
 
 /// Manages intelligent in-app review prompts and user feedback filtering.
@@ -192,7 +192,7 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
         const SizedBox(height: 8),
         Icon(
           isGreatScore ? Icons.emoji_events_rounded : Icons.star_rounded,
-          color: _kAmber,
+          color: _kIosBlue,
           size: 30,
         ),
         const SizedBox(height: 16),
@@ -221,42 +221,61 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
         const SizedBox(height: 24),
 
         _buildStarRow(),
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
 
-        SizedBox(
+        // Grouped-list style (iOS native alert convention): full-width text
+        // buttons separated by hairline dividers, no filled background.
+        Container(
           width: double.infinity,
-          height: 52,
-          child: ElevatedButton(
-            onPressed: () async {
-              HapticFeedback.mediumImpact();
-              Navigator.pop(context);
-              await AppReviewService.openStoreReview();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _kAmber,
-              foregroundColor: Colors.black,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(26),
-              ),
-            ),
-            child: const Text(
-              'Leave a rating',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
             ),
           ),
-        ),
-        const SizedBox(height: 14),
-
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            'Not now',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.4),
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
+          child: Column(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: TextButton(
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    Navigator.pop(context);
+                    await AppReviewService.openStoreReview();
+                  },
+                  style: TextButton.styleFrom(
+                    shape: const RoundedRectangleBorder(),
+                  ),
+                  child: const Text(
+                    'Leave a rating',
+                    style: TextStyle(
+                      color: _kIosBlue,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              Container(height: 1, color: Colors.white.withValues(alpha: 0.12)),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: TextButton.styleFrom(
+                    shape: const RoundedRectangleBorder(),
+                  ),
+                  child: Text(
+                    'Not now',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -468,7 +487,7 @@ class _AppRatingBottomSheetState extends State<_AppRatingBottomSheet>
               child: Icon(
                 isSelected ? Icons.star_rounded : Icons.star_outline_rounded,
                 color: isSelected
-                    ? (_selectedRating >= 4 ? _kAmber : _kPurple)
+                    ? (_selectedRating >= 4 ? _kIosBlue : _kPurple)
                     : Colors.white24,
                 size: 32,
               ),

@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/core/constants/app_constants.dart';
 import 'package:trip_pulse_ai/core/scoring/driver_scoring_engine.dart';
 import 'package:trip_pulse_ai/core/scoring/models/driver_score.dart';
+import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
+import 'package:trip_pulse_ai/services/live_activity/home_widget_sync_service.dart';
 
 class DriverScoreState {
   final double overallScore;
@@ -191,6 +193,18 @@ class DriverScoreViewModel extends StateNotifier<DriverScoreState> {
         driverScore: driverScore,
         lastTripScore: lastTripScore,
       );
+
+      final latestTrip = allTrips.firstOrNull;
+      final latestAddress = _formatWidgetAddress(latestTrip);
+      HomeWidgetSyncService.instance.syncStats(
+        streakDays: realStreak,
+        totalTrips: realTotalTrips,
+        overallScore: driverScore.overall,
+        lastTripDistanceKm: latestTrip?.distanceKm ?? 0.0,
+        lastTripScore: lastTripScore?.overall ?? 0.0,
+        lastTripAddress: latestAddress,
+        isImperial: _ref.read(unitProvider).isImperial,
+      );
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(isLoading: false);
@@ -228,6 +242,20 @@ class DriverScoreViewModel extends StateNotifier<DriverScoreState> {
       }
     }
     return streak;
+  }
+
+  String _formatWidgetAddress(Trip? trip) {
+    if (trip == null) return 'No recent trip';
+    final start = trip.startAddress?.trim();
+    final end = trip.endAddress?.trim();
+    final hasStart = start != null && start.isNotEmpty;
+    final hasEnd = end != null && end.isNotEmpty;
+    if (hasStart && hasEnd) return '$start → $end';
+    if (hasStart) return start;
+    if (hasEnd) return end;
+    final name = trip.name?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return 'Latest drive';
   }
 
   Future<void> addXp(int amount) async {

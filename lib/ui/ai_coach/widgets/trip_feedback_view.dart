@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:trip_pulse_ai/core/ai/ai_driving_coach.dart';
 import 'package:trip_pulse_ai/core/ai/models/coach_report.dart';
-import 'package:trip_pulse_ai/ui/widgets/glass_card.dart';
 
 class TripFeedbackView extends StatelessWidget {
   final TripFeedbackReport report;
@@ -11,112 +10,350 @@ class TripFeedbackView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Grade Header ──
-          _GradeHeader(report: report),
+          _HeroVerdictCard(report: report),
           const SizedBox(height: 16),
-
-          // ── Score Breakdown ──
-          _SectionLabel('SCORE BREAKDOWN'),
-          const SizedBox(height: 8),
-          _ScoreBreakdownCard(breakdown: report.breakdown),
-          const SizedBox(height: 16),
-
-          // ── Smooth Driving Stat ──
-          _SmoothDrivingStat(percent: report.breakdown.smoothDrivingPercent),
-          const SizedBox(height: 16),
-
-          // ── Insights ──
-          _SectionLabel('COACH INSIGHTS'),
-          const SizedBox(height: 8),
-          ...report.insights.map(
-            (insight) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _InsightCard(insight: insight),
-            ),
+          _SectionHeader(
+            title: 'HOW YOU DROVE',
+            trailing: _ScoreTag(eventsCount: report.breakdown.negativeEvents),
           ),
-
-          // ── Improvement Tips ──
-          if (report.improvementTips.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _DrivingPillarsPanel(breakdown: report.breakdown),
+          if (report.insights.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const _SectionHeader(title: 'WHAT HAPPENED ON THIS DRIVE'),
             const SizedBox(height: 8),
-            _SectionLabel('IMPROVEMENT TIPS'),
-            const SizedBox(height: 8),
-            ...report.improvementTips.map(
-              (tip) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _TipCard(tip: tip),
-              ),
-            ),
+            _MomentsPanel(insights: report.insights),
           ],
-
-          const SizedBox(height: 24),
+          if (report.improvementTips.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const _SectionHeader(title: 'NEXT DRIVE FOCUS'),
+            const SizedBox(height: 8),
+            _NextDriveFocusCard(tips: report.improvementTips),
+          ],
         ],
       ),
     );
   }
 }
 
-// ─── Grade Header ─────────────────────────────────────────
-class _GradeHeader extends StatelessWidget {
-  final TripFeedbackReport report;
-  const _GradeHeader({required this.report});
+// ─── Palette Tokens (Obsidian + Amber) ──────────────────────
+
+const _kSurfaceBg = Color(0xFF12141A);
+const _kInnerBg = Color(0xFF171A22);
+const _kAmber = Color(0xFFF5B935);
+const _kTeal = Color(0xFF2DD4BF);
+const _kGreen = Color(0xFF22C55E);
+const _kOrange = Color(0xFFF97316);
+const _kRed = Color(0xFFEF4444);
+
+Color _accentForScore(double score) {
+  if (score >= 88) return _kTeal;
+  if (score >= 75) return _kGreen;
+  if (score >= 60) return _kAmber;
+  if (score >= 45) return _kOrange;
+  return _kRed;
+}
+
+String _statusWordForScore(double score) {
+  if (score >= 88) return 'Great';
+  if (score >= 75) return 'Steady';
+  if (score >= 60) return 'Fair';
+  return 'Watch';
+}
+
+String _fallbackHeadline(TripFeedbackReport report) {
+  if (report.headline.trim().isNotEmpty) return report.headline.trim();
+  if (report.overallScore >= 88) return 'Clean, composed drive';
+  if (report.overallScore >= 75) return 'Solid drive with minor bumps';
+  if (report.overallScore >= 60) return 'Mixed drive — a few rushed spots';
+  return 'Rough patches on this drive';
+}
+
+String _fallbackSummary(TripFeedbackReport report) {
+  if (report.summary.trim().isNotEmpty) return report.summary.trim();
+  final total = report.breakdown.negativeEvents;
+  if (total == 0) {
+    return 'Smooth pace, gentle braking, and steady turns from start to finish.';
+  }
+  return '$total abrupt moment${total == 1 ? '' : 's'} pulled your score down on this trip.';
+}
+
+String _formatDuration(Duration duration) {
+  final mins = duration.inMinutes;
+  if (mins < 1) {
+    final secs = duration.inSeconds.clamp(1, 59);
+    return '${secs}s';
+  }
+  if (mins < 60) return '$mins min';
+  final hours = duration.inHours;
+  final rem = mins.remainder(60);
+  return rem == 0 ? '${hours}h' : '${hours}h ${rem}m';
+}
+
+String _formatTripMetaDate(DateTime date) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final month = months[(date.month - 1).clamp(0, 11)];
+  final hour24 = date.hour;
+  final period = hour24 >= 12 ? 'PM' : 'AM';
+  final hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+  final min = date.minute.toString().padLeft(2, '0');
+  return '$month ${date.day} · $hour12:$min $period';
+}
+
+// ─── Section Header ─────────────────────────────────────────
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+
+  const _SectionHeader({required this.title, this.trailing});
 
   @override
   Widget build(BuildContext context) {
-    final color = _gradeColor(report.grade);
-    return GlassCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color.withValues(alpha: 0.15),
-              border: Border.all(color: color.withValues(alpha: 0.4), width: 2),
-            ),
-            child: Center(
-              child: Text(
-                report.grade,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.4,
+                color: Colors.white.withValues(alpha: 0.45),
               ),
             ),
           ),
-          const SizedBox(width: 16),
-          Expanded(
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreTag extends StatelessWidget {
+  final int eventsCount;
+  const _ScoreTag({required this.eventsCount});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = eventsCount == 0
+        ? '0 rough moments'
+        : '$eventsCount rough moment${eventsCount == 1 ? '' : 's'}';
+    final color = eventsCount == 0 ? _kTeal : _kAmber;
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: color.withValues(alpha: 0.85),
+      ),
+    );
+  }
+}
+
+// ─── 1. Hero Takeaway Card ──────────────────────────────────
+
+class _HeroVerdictCard extends StatelessWidget {
+  final TripFeedbackReport report;
+  const _HeroVerdictCard({required this.report});
+
+  @override
+  Widget build(BuildContext context) {
+    final scoreAccent = _accentForScore(report.overallScore);
+    final headline = _fallbackHeadline(report);
+    final summary = _fallbackSummary(report);
+    final hasRoute =
+        report.routeLabel != null && report.routeLabel!.trim().isNotEmpty;
+    final dateLabel = _formatTripMetaDate(report.tripDate);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: _kSurfaceBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scoreAccent.withValues(alpha: 0.10),
+            _kSurfaceBg,
+            _kSurfaceBg,
+          ],
+          stops: const [0.0, 0.42, 1.0],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Trip Score: ${report.overallScore.toStringAsFixed(0)}/100',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                // Route & time strip
+                Row(
+                  children: [
+                    if (hasRoute) ...[
+                      Icon(
+                        Icons.route_rounded,
+                        size: 13,
+                        color: _kAmber.withValues(alpha: 0.9),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          report.routeLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ] else
+                      const Spacer(),
+                    Text(
+                      dateLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Main takeaway + Score pill
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            headline,
+                            style: const TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                              letterSpacing: -0.3,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            summary,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: Colors.white.withValues(alpha: 0.70),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    _ScoreBadge(
+                      grade: report.grade,
+                      score: report.overallScore,
+                      accent: scoreAccent,
+                    ),
+                  ],
+                ),
+
+                if (report.avgSpeedKmh > 0 || report.maxSpeedKmh > 0) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Avg ${report.avgSpeedKmh.round()} km/h  ·  Peak ${report.maxSpeedKmh.round()} km/h  ·  ${report.level.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          // Hairline divider
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: Colors.white.withValues(alpha: 0.08),
+          ),
+
+          // 3-Column Wheelz-style telemetry strip
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _HeroMetricCell(
+                    label: 'DISTANCE',
+                    value: '${report.distanceKm.toStringAsFixed(1)} km',
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${report.level.emoji} ${report.level.label}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: color.withValues(alpha: 0.8),
-                    fontWeight: FontWeight.w600,
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                Expanded(
+                  child: _HeroMetricCell(
+                    label: 'DRIVE TIME',
+                    value: _formatDuration(report.duration),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${report.distanceKm.toStringAsFixed(1)} km  •  ${_formatDuration(report.duration)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.white.withValues(alpha: 0.4),
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                Expanded(
+                  child: _HeroMetricCell(
+                    label: 'STEADY RIDE',
+                    value: '${report.breakdown.smoothDrivingPercent.round()}%',
+                    accent: _accentForScore(
+                      report.breakdown.smoothDrivingPercent,
+                    ),
                   ),
                 ),
               ],
@@ -128,63 +365,47 @@ class _GradeHeader extends StatelessWidget {
   }
 }
 
-// ─── Score Breakdown Card ─────────────────────────────────
-class _ScoreBreakdownCard extends StatelessWidget {
-  final TripScoreBreakdown breakdown;
-  const _ScoreBreakdownCard({required this.breakdown});
+class _ScoreBadge extends StatelessWidget {
+  final String grade;
+  final double score;
+  final Color accent;
+
+  const _ScoreBadge({
+    required this.grade,
+    required this.score,
+    required this.accent,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
+    return Container(
+      constraints: const BoxConstraints(minWidth: 68),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.2),
+      ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          _ScoreBar(
-            label: 'Smooth Driving',
-            value: breakdown.smoothDriving,
-            weight: '40%',
-            color: const Color(0xFF00F5D4),
+          Text(
+            grade,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              height: 1.05,
+              color: accent,
+            ),
           ),
-          const SizedBox(height: 12),
-          _ScoreBar(
-            label: 'Safe Braking',
-            value: breakdown.safeBraking,
-            weight: '25%',
-            color: const Color(0xFF7C6FF7),
-          ),
-          const SizedBox(height: 12),
-          _ScoreBar(
-            label: 'Smooth Acceleration',
-            value: breakdown.smoothAcceleration,
-            weight: '20%',
-            color: const Color(0xFFFF85A2),
-          ),
-          const SizedBox(height: 12),
-          _ScoreBar(
-            label: 'Stability',
-            value: breakdown.stability,
-            weight: '15%',
-            color: const Color(0xFFFFD166),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _MiniStat(
-                label: 'Events',
-                value: '${breakdown.totalEvents}',
-                color: Colors.white,
-              ),
-              _MiniStat(
-                label: 'Negative',
-                value: '${breakdown.negativeEvents}',
-                color: const Color(0xFFFF4757),
-              ),
-              _MiniStat(
-                label: 'Positive',
-                value: '${breakdown.positiveEvents}',
-                color: const Color(0xFF00F5D4),
-              ),
-            ],
+          const SizedBox(height: 3),
+          Text(
+            '${score.round()}/100',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.white.withValues(alpha: 0.78),
+            ),
           ),
         ],
       ),
@@ -192,134 +413,367 @@ class _ScoreBreakdownCard extends StatelessWidget {
   }
 }
 
-class _ScoreBar extends StatelessWidget {
-  final String label;
-  final double value;
-  final String weight;
-  final Color color;
-
-  const _ScoreBar({
-    required this.label,
-    required this.value,
-    required this.weight,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.white.withValues(alpha: 0.7),
-              ),
-            ),
-            Text(
-              '${value.toStringAsFixed(0)}  ($weight)',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(
-            value: value / 100,
-            minHeight: 6,
-            backgroundColor: Colors.white.withValues(alpha: 0.06),
-            valueColor: AlwaysStoppedAnimation(color),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MiniStat extends StatelessWidget {
+class _HeroMetricCell extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final Color? accent;
 
-  const _MiniStat({
+  const _HeroMetricCell({
     required this.label,
     required this.value,
-    required this.color,
+    this.accent,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: color,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: accent ?? Colors.white,
+            ),
           ),
-        ),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            color: Colors.white.withValues(alpha: 0.4),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.9,
+              color: Colors.white.withValues(alpha: 0.45),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-// ─── Smooth Driving Stat ──────────────────────────────────
-class _SmoothDrivingStat extends StatelessWidget {
-  final double percent;
-  const _SmoothDrivingStat({required this.percent});
+// ─── 2. Unified 4-Pillar Driving Panel ──────────────────────
+
+class _DrivingPillarsPanel extends StatelessWidget {
+  final TripScoreBreakdown breakdown;
+  const _DrivingPillarsPanel({required this.breakdown});
 
   @override
   Widget build(BuildContext context) {
-    final color = percent >= 80
-        ? const Color(0xFF00F5D4)
-        : percent >= 60
-        ? const Color(0xFFFFD166)
-        : const Color(0xFFFF4757);
+    final brakingTotal =
+        breakdown.harshBrakingCount + breakdown.suddenStopCount;
 
-    return GlassCard(
-      child: Row(
+    final rows = [
+      _PillarData(
+        icon: Icons.speed_rounded,
+        title: 'Steady Flow',
+        subtitle: _flowReason(breakdown),
+        score: breakdown.smoothDriving,
+      ),
+      _PillarData(
+        icon: Icons.pan_tool_alt_rounded,
+        title: 'Braking Control',
+        subtitle: brakingTotal == 0
+            ? 'No hard stops on this drive'
+            : '$brakingTotal hard stop${brakingTotal == 1 ? '' : 's'} detected',
+        score: breakdown.safeBraking,
+      ),
+      _PillarData(
+        icon: Icons.trending_up_rounded,
+        title: 'Starts & Throttle',
+        subtitle: breakdown.harshAccelerationCount == 0
+            ? 'Even, gradual pull-aways'
+            : '${breakdown.harshAccelerationCount} quick launch${breakdown.harshAccelerationCount == 1 ? '' : 'es'} from stops',
+        score: breakdown.smoothAcceleration,
+      ),
+      _PillarData(
+        icon: Icons.turn_right_rounded,
+        title: 'Turns & Control',
+        subtitle: breakdown.sharpTurnCount == 0
+            ? 'Composed speed through bends'
+            : '${breakdown.sharpTurnCount} fast corner${breakdown.sharpTurnCount == 1 ? '' : 's'} taken tight',
+        score: breakdown.stability,
+      ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: _kSurfaceBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Column(
         children: [
-          Icon(Icons.auto_awesome, color: color, size: 28),
+          for (int i = 0; i < rows.length; i++) ...[
+            _PillarRow(data: rows[i]),
+            if (i < rows.length - 1)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: 16,
+                endIndent: 16,
+                color: Colors.white.withValues(alpha: 0.07),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _flowReason(TripScoreBreakdown b) {
+    final pct = b.smoothDrivingPercent.round();
+    if (b.speedingCount > 0) {
+      return 'Over pace ${b.speedingCount}x · $pct% steady';
+    }
+    if (b.phoneUsageCount > 0) {
+      return 'Phone handling noted · $pct% steady';
+    }
+    if (pct >= 90) {
+      return '$pct% calm cruising with steady speed';
+    }
+    return '$pct% steady driving across this route';
+  }
+}
+
+class _PillarData {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final double score;
+
+  const _PillarData({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.score,
+  });
+}
+
+class _PillarRow extends StatelessWidget {
+  final _PillarData data;
+  const _PillarRow({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _accentForScore(data.score);
+    final statusWord = _statusWordForScore(data.score);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(data.icon, size: 16, color: accent),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      data.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      data.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.56),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$statusWord · ${data.score.round()}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (data.score / 100).clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 3. Unified Observations Panel ──────────────────────────
+
+class _MomentsPanel extends StatelessWidget {
+  final List<CoachInsight> insights;
+  const _MomentsPanel({required this.insights});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: _kSurfaceBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Column(
+        children: [
+          for (int i = 0; i < insights.length; i++) ...[
+            _MomentRow(insight: insights[i]),
+            if (i < insights.length - 1)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: 16,
+                endIndent: 16,
+                color: Colors.white.withValues(alpha: 0.07),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MomentRow extends StatelessWidget {
+  final CoachInsight insight;
+  const _MomentRow({required this.insight});
+
+  Color get _priorityColor {
+    switch (insight.priority) {
+      case InsightPriority.critical:
+        return _kRed;
+      case InsightPriority.important:
+        return _kOrange;
+      case InsightPriority.moderate:
+        return _kAmber;
+      case InsightPriority.positive:
+        return _kTeal;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _priorityColor;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: accent.withValues(alpha: 0.25)),
+            ),
+            child: Text(insight.emoji, style: const TextStyle(fontSize: 16)),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'You maintained smooth driving for ${percent.toStringAsFixed(0)}% of the trip.',
+                  insight.title,
                   style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
                 ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: percent / 100,
-                    minHeight: 6,
-                    backgroundColor: Colors.white.withValues(alpha: 0.06),
-                    valueColor: AlwaysStoppedAnimation(color),
+                const SizedBox(height: 4),
+                Text(
+                  insight.message,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: Colors.white.withValues(alpha: 0.72),
                   ),
                 ),
+                if (insight.actionableAdvice != null &&
+                    insight.actionableAdvice!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _kInnerBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: accent.withValues(alpha: 0.22)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 13,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            insight.actionableAdvice!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.38,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -329,176 +783,62 @@ class _SmoothDrivingStat extends StatelessWidget {
   }
 }
 
-// ─── Insight Card ─────────────────────────────────────────
-class _InsightCard extends StatelessWidget {
-  final CoachInsight insight;
-  const _InsightCard({required this.insight});
+// ─── 4. Focused Next Drive Action Callout ───────────────────
+
+class _NextDriveFocusCard extends StatelessWidget {
+  final List<String> tips;
+  const _NextDriveFocusCard({required this.tips});
 
   @override
   Widget build(BuildContext context) {
-    final color = _priorityColor(insight.priority);
-    return GlassCard(
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _kSurfaceBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _kAmber.withValues(alpha: 0.26)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(insight.emoji, style: const TextStyle(fontSize: 20)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  insight.title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: color,
+          for (int i = 0; i < tips.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _kAmber.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
                   ),
-                ),
-              ),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            insight.message,
-            style: TextStyle(
-              fontSize: 13,
-              color: Colors.white.withValues(alpha: 0.7),
-              height: 1.4,
-            ),
-          ),
-          if (insight.actionableAdvice != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: color.withValues(alpha: 0.15)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.lightbulb_outline,
-                    size: 16,
-                    color: color.withValues(alpha: 0.8),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      insight.actionableAdvice!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.white.withValues(alpha: 0.6),
-                        height: 1.4,
-                      ),
+                  child: Text(
+                    '${i + 1}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: _kAmber,
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    tips[i],
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: Colors.white.withValues(alpha: 0.86),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ],
       ),
     );
   }
-}
-
-// ─── Tip Card ─────────────────────────────────────────────
-class _TipCard extends StatelessWidget {
-  final String tip;
-  const _TipCard({required this.tip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF7C6FF7).withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color(0xFF7C6FF7).withValues(alpha: 0.15),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('💡', style: TextStyle(fontSize: 16)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              tip,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.white.withValues(alpha: 0.7),
-                height: 1.5,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Section Label ────────────────────────────────────────
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: Colors.white.withValues(alpha: 0.3),
-        letterSpacing: 1.2,
-      ),
-    );
-  }
-}
-
-// ─── Helpers ──────────────────────────────────────────────
-Color _gradeColor(String grade) {
-  switch (grade) {
-    case 'A+':
-    case 'A':
-      return const Color(0xFF00F5D4);
-    case 'B+':
-    case 'B':
-      return const Color(0xFF26D9D1);
-    case 'C':
-      return const Color(0xFFFFD166);
-    default:
-      return const Color(0xFFFF4757);
-  }
-}
-
-Color _priorityColor(InsightPriority priority) {
-  switch (priority) {
-    case InsightPriority.critical:
-      return const Color(0xFFFF4757);
-    case InsightPriority.important:
-      return const Color(0xFFFF9F43);
-    case InsightPriority.moderate:
-      return const Color(0xFFFFD166);
-    case InsightPriority.positive:
-      return const Color(0xFF00F5D4);
-  }
-}
-
-String _formatDuration(Duration d) {
-  final h = d.inHours;
-  final m = d.inMinutes % 60;
-  final s = d.inSeconds % 60;
-  if (h > 0) return '${h}h ${m}m';
-  if (m > 0) return '${m}m ${s}s';
-  return '${s}s';
 }

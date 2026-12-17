@@ -10,10 +10,16 @@ const bool _internalLocationTools = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// Runtime-only unlock for developer tools (mock location, simulated drive)
+/// in a standard release build. Toggled by the hidden version-tap gesture in
+/// Profile → About, so App Store reviewers can reach these tools without a
+/// special build. Not persisted — resets on app restart.
+bool reviewerToolsUnlocked = false;
+
 bool developerLocationToolsAvailable({
   bool debugBuild = kDebugMode,
   bool internalBuild = _internalLocationTools,
-}) => debugBuild || internalBuild;
+}) => debugBuild || internalBuild || reviewerToolsUnlocked;
 
 enum SocialLocationStatus {
   locating,

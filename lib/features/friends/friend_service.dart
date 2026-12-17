@@ -26,6 +26,7 @@ class FriendProfile {
   final String uid;
   final String displayName;
   final String avatarId;
+  final String? carMarkerId;
   final String? requestId;
   // Only populated by searchPrefix() — the lowercase username doc id from the
   // `usernames` collection. Other call sites (accepted friends, requests)
@@ -36,6 +37,7 @@ class FriendProfile {
     required this.uid,
     required this.displayName,
     required this.avatarId,
+    this.carMarkerId,
     this.requestId,
     this.username,
   });
@@ -44,6 +46,7 @@ class FriendProfile {
     uid: data['uid'] as String? ?? '',
     displayName: data['displayName'] as String? ?? 'Driver',
     avatarId: data['avatarId'] as String? ?? 'img1',
+    carMarkerId: data['carMarkerId'] as String?,
     requestId: data['requestId'] as String?,
   );
 
@@ -311,6 +314,7 @@ class FriendService {
                 displayName:
                     data['displayName'] as String? ?? profile.displayName,
                 avatarId: data['avatarId'] as String? ?? profile.avatarId,
+                carMarkerId: data['carMarkerId'] as String?,
                 requestId: profile.requestId,
               );
             } catch (_) {

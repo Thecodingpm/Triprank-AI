@@ -147,9 +147,7 @@ class TripRepository {
 
         // Performance indices — trips table is queried by status and startTime
         // on every screen load; without indices these are full-table scans.
-        await db.execute(
-          'CREATE INDEX idx_trips_status ON trips(status)',
-        );
+        await db.execute('CREATE INDEX idx_trips_status ON trips(status)');
         await db.execute(
           'CREATE INDEX idx_trips_starttime ON trips(startTime)',
         );
@@ -243,9 +241,14 @@ class TripRepository {
       );
     } catch (primaryError) {
       // V2 compression failed — try V1 legacy JSON before giving up.
-      debugPrint('[TripRepository] V2 insert failed ($primaryError); trying V1 fallback');
+      debugPrint(
+        '[TripRepository] V2 insert failed ($primaryError); trying V1 fallback',
+      );
       try {
-        tripToSave = trip.copyWith(routeCompressionVersion: 1, schemaVersion: 1);
+        tripToSave = trip.copyWith(
+          routeCompressionVersion: 1,
+          schemaVersion: 1,
+        );
         await db.insert(
           'trips',
           tripToSave.toLocalMap(),
@@ -282,7 +285,15 @@ class TripRepository {
     try {
       final res = await cloudSyncService.uploadTrip(trip: trip);
       final db = await database;
-      final status = res.isSuccess ? 'SYNCED' : 'FAILED';
+      // A quota-exceeded Storage error won't clear itself on retry — keep
+      // retrying it forever and every app launch repeats the same failed
+      // upload for every unsynced trip. Mark it as permanently blocked so
+      // _retryPendingUploads stops picking it back up.
+      final status = res.isSuccess
+          ? 'SYNCED'
+          : (res.errorMessage?.contains('quota-exceeded') == true
+                ? 'SYNC_BLOCKED'
+                : 'FAILED');
       await db.update(
         'trips',
         {'syncStatus': status},
@@ -365,7 +376,8 @@ class TripRepository {
     final db = await database;
     final rows = await db.query(
       'trips',
-      where: "syncStatus IS NULL OR syncStatus != 'SYNCED'",
+      where:
+          "syncStatus IS NULL OR syncStatus NOT IN ('SYNCED', 'SYNC_BLOCKED')",
     );
     for (final row in rows) {
       if (cloudSyncService.currentUserId != userId) break;

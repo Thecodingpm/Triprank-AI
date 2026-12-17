@@ -36,9 +36,7 @@ class MapPuckImageGenerator {
   static Future<Uint8List> generateMinimalPuckDotBytes({
     bool forLightMap = false,
   }) async {
-    final cached = forLightMap
-        ? _cachedDotLightBytes
-        : _cachedDotBytes;
+    final cached = forLightMap ? _cachedDotLightBytes : _cachedDotBytes;
     if (cached != null) return cached;
 
     const double size = 96.0;
@@ -137,9 +135,7 @@ class MapPuckImageGenerator {
     double headingDeg = 0,
     bool forLightMap = false,
   }) async {
-    final cached = forLightMap
-        ? _cachedConeLightBytes
-        : _cachedConeBytes;
+    final cached = forLightMap ? _cachedConeLightBytes : _cachedConeBytes;
     if (headingDeg == 0 && cached != null) return cached;
     final tint = forLightMap ? _graphite : const Color(0xFFD9DEE5);
 
@@ -620,5 +616,53 @@ class MapPuckImageGenerator {
       format: ui.ImageByteFormat.png,
     );
     return byteData!.buffer.asUint8List();
+  }
+
+  /// Loads a car marker asset PNG and scales it down to at most [maxDimension]
+  /// pixels on its longest edge so custom 2D markers match the built-in puck.
+  static Future<Uint8List> loadCarMarkerBytes(
+    String assetPath, {
+    int maxDimension = 96,
+  }) async {
+    final cacheKey = 'car:$assetPath:$maxDimension';
+    final cached = _cache[cacheKey];
+    if (cached != null) return cached;
+    final rawBytes = (await rootBundle.load(assetPath)).buffer.asUint8List();
+    final normalized = await normalizeCarMarkerBytes(
+      rawBytes,
+      maxDimension: maxDimension,
+    );
+    _cache[cacheKey] = normalized;
+    return normalized;
+  }
+
+  /// Normalizes 2D custom car PNG markers down to [maxDimension] px on their
+  /// longest edge so they match the built-in puck footprint.
+  static Future<Uint8List> normalizeCarMarkerBytes(
+    Uint8List rawBytes, {
+    int maxDimension = 96,
+  }) async {
+    final probe = await ui.instantiateImageCodec(rawBytes);
+    final frame = await probe.getNextFrame();
+    final w = frame.image.width;
+    final h = frame.image.height;
+    frame.image.dispose();
+    probe.dispose();
+    if (w <= maxDimension && h <= maxDimension) return rawBytes;
+
+    final targetW = w >= h ? maxDimension : null;
+    final targetH = h > w ? maxDimension : null;
+    final scaledCodec = await ui.instantiateImageCodec(
+      rawBytes,
+      targetWidth: targetW,
+      targetHeight: targetH,
+    );
+    final scaledFrame = await scaledCodec.getNextFrame();
+    final byteData = await scaledFrame.image.toByteData(
+      format: ui.ImageByteFormat.png,
+    );
+    scaledFrame.image.dispose();
+    scaledCodec.dispose();
+    return byteData?.buffer.asUint8List() ?? rawBytes;
   }
 }

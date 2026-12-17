@@ -22,6 +22,7 @@ abstract final class GlbModelBounds {
   static const double maxScale = 10.0;
 
   static final Map<String, double> _scaleCache = {};
+  static final Map<String, double> _groundOffsetCache = {};
 
   /// Loads [assetPath] from Flutter's asset bundle and returns the normalized
   /// uniform viewport scale factor. Cached per [assetPath].
@@ -42,6 +43,33 @@ abstract final class GlbModelBounds {
     }
   }
 
+  /// How far (in the model's own declared units, pre-[viewportScaleForAsset])
+  /// the mesh's lowest point sits below/above the glTF origin.
+  ///
+  /// `model-elevation-reference: ground` anchors a model's *origin*, not its
+  /// lowest vertex, to the ground. If the asset wasn't authored with the
+  /// origin exactly at the wheels (common when a pack's models are centered
+  /// for a product-shot turntable instead), the car renders hovering above
+  /// (or sunk into) the road by that difference. Multiply the result by the
+  /// layer's applied `modelScale` and feed it into `modelTranslation`'s
+  /// altitude component (negated) to cancel it out.
+  static Future<double> groundOffsetForAsset(String assetPath) async {
+    final normalizedPath = assetPath.startsWith('asset://')
+        ? assetPath.substring('asset://'.length)
+        : assetPath;
+    final cached = _groundOffsetCache[normalizedPath];
+    if (cached != null) return cached;
+
+    try {
+      final data = await rootBundle.load(normalizedPath);
+      final offset = minVerticalOffsetMeters(data.buffer.asUint8List()) ?? 0.0;
+      _groundOffsetCache[normalizedPath] = offset;
+      return offset;
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
   /// Parses the glTF 2.0 JSON chunk from [glbBytes] and computes a normalized
   /// uniform viewport scale from the scene's horizontal bounding box.
   static double viewportScaleFromBytes(Uint8List glbBytes) {
@@ -57,6 +85,23 @@ abstract final class GlbModelBounds {
   /// meters across all meshes in the default scene, or `null` if [glbBytes] is
   /// not a valid glTF 2.0 binary with accessor bounds.
   static double? maxHorizontalSpanMeters(Uint8List glbBytes) {
+    final result = _worldBox(glbBytes);
+    if (result == null) return null;
+    final spanX = (result.maxX - result.minX).abs();
+    final spanZ = (result.maxZ - result.minZ).abs();
+    return math.max(spanX, spanZ);
+  }
+
+  /// Returns how far below (negative) or above (positive) the glTF origin
+  /// the mesh's lowest point (min Y, Y-up) sits, or `null` if [glbBytes] is
+  /// not a valid glTF 2.0 binary with accessor bounds.
+  static double? minVerticalOffsetMeters(Uint8List glbBytes) {
+    final result = _worldBox(glbBytes);
+    if (result == null) return null;
+    return result.minY;
+  }
+
+  static _Box3? _worldBox(Uint8List glbBytes) {
     if (glbBytes.lengthInBytes < 20) return null;
     final bd = ByteData.sublistView(glbBytes);
     final magic = bd.getUint32(0, Endian.little);
@@ -146,7 +191,9 @@ abstract final class GlbModelBounds {
       final meshIdx = node['mesh'];
       if (meshIdx is int && meshBounds.containsKey(meshIdx)) {
         final transformed = combined.transformBox(meshBounds[meshIdx]!);
-        worldBox = worldBox == null ? transformed : worldBox!.union(transformed);
+        worldBox = worldBox == null
+            ? transformed
+            : worldBox!.union(transformed);
       }
 
       final children = node['children'] as List<dynamic>?;
@@ -162,11 +209,7 @@ abstract final class GlbModelBounds {
       visit(r, identity);
     }
 
-    final result = worldBox;
-    if (result == null) return null;
-    final spanX = (result.maxX - result.minX).abs();
-    final spanZ = (result.maxZ - result.minZ).abs();
-    return math.max(spanX, spanZ);
+    return worldBox;
   }
 }
 

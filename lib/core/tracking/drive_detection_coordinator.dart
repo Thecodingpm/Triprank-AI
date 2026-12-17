@@ -3,10 +3,12 @@ library;
 /// Chunk 4 + 5 — Drive Detection Coordinator
 ///
 /// Single Riverpod entry-point that:
-///   1. Reads Remote Config flags.
-///   2. If [kNativeActivityDetectFlag] == true: starts native activity service.
-///   3. If [AutoTripRemoteConfigKeys.fsmEnabled] == true: wires the FSM.
-///   4. Falls back to legacy [AutoDriveDetector] when both flags are false.
+///   1. Immediately wires detection from local defaults / cached config so
+///      background & terminated-app wakes are never delayed behind network calls.
+///   2. Refreshes Remote Config asynchronously in the background.
+///   3. Re-arms the wake geofence whenever verification fails/times out OR
+///      when a recording ends or is discarded.
+///   4. Falls back to legacy [AutoDriveDetector] when native flags are false.
 
 import 'dart:async';
 
@@ -20,6 +22,7 @@ import '../tracking/drive_activity_event.dart';
 import '../tracking/native_drive_activity_service.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_detection_config.dart';
 import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_lifecycle_controller.dart';
+import 'package:trip_pulse_ai/features/tracking/domain/auto_trip_state.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart'
     show RecordingState, TripRecordingState, tripRecordingProvider;
 
@@ -28,14 +31,26 @@ export '../tracking/native_drive_activity_service.dart'
     show kNativeActivityDetectFlag;
 
 class DriveDetectionCoordinator {
-  DriveDetectionCoordinator(this._ref) {
-    _init();
+  DriveDetectionCoordinator(
+    this._ref, {
+    bool autoInit = true,
+    @visibleForTesting AutoTripLifecycleController? fsmControllerOverride,
+  }) : _fsmControllerOverride = fsmControllerOverride {
+    if (autoInit) {
+      unawaited(_init());
+    }
   }
 
   final Ref _ref;
+  final AutoTripLifecycleController? _fsmControllerOverride;
 
   bool _nativeActive = false;
   bool _fsmActive = false;
+  bool _disposed = false;
+
+  AutoTripLifecycleController? _fsmController;
+  NativeDriveActivityService? _activeNativeService;
+  StreamSubscription<AutoTripDecision>? _decisionSub;
 
   /// Subscription used to watch trip recording state changes so we can
   /// plant/clear the wake geofence at the right moments.
@@ -54,30 +69,15 @@ class DriveDetectionCoordinator {
   Future<void> _init() async {
     try {
       final rc = FirebaseRemoteConfig.instance;
-      // remoteConfigServiceProvider (which would otherwise own these
-      // defaults) is never read anywhere in the app, so setting defaults
-      // there has no effect on this singleton — register them here,
-      // directly before the only fetch that actually runs. Without a
-      // default, an unset/not-yet-fetched key resolves to the SDK's own
-      // bool default (false), which is what silently kept this whole tier
-      // off regardless of what the code intended.
+      // Register defaults immediately before evaluation so cold starts and
+      // terminated-app background wakes start detection immediately without
+      // waiting up to 15s for a network fetch during Wi-Fi→cellular handoff.
       await rc.setDefaults({
         kNativeActivityDetectFlag: true,
         AutoTripRemoteConfigKeys.fsmEnabled: true,
       });
-      // The SDK default minimumFetchInterval is 12h, and nothing else in
-      // the app configures it (RemoteConfigService, which would otherwise
-      // own this, is dead code — see remote_config_service.dart). Without
-      // this, a changed flag could take up to 12h to reach a device that
-      // already has a cached value.
-      await rc.setConfigSettings(
-        RemoteConfigSettings(
-          fetchTimeout: const Duration(seconds: 15),
-          minimumFetchInterval: Duration.zero,
-        ),
-      );
-      await rc.fetchAndActivate();
       await _evaluate(rc);
+      unawaited(_refreshRemoteConfig(rc));
     } catch (e) {
       debugPrint(
         '[DriveCoordinator] Remote Config error – legacy fallback: $e',
@@ -85,13 +85,25 @@ class DriveDetectionCoordinator {
     }
   }
 
+  Future<void> _refreshRemoteConfig(FirebaseRemoteConfig rc) async {
+    try {
+      await rc.setConfigSettings(
+        RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 15),
+          minimumFetchInterval: Duration.zero,
+        ),
+      );
+      await rc.fetchAndActivate();
+      if (!_disposed) {
+        await _evaluate(rc);
+      }
+    } catch (e) {
+      debugPrint('[DriveCoordinator] Remote Config async refresh skipped: $e');
+    }
+  }
+
   /// Re-checks the user's auto-detect preference and starts/stops the
-  /// native tier accordingly. [_init] only runs once at app startup, so
-  /// this must also be called right after the user flips "Auto-Detect
-  /// Drives" in Settings — otherwise turning it on mid-session silently
-  /// enables only the legacy GPS-polling path (which cannot survive the
-  /// app being backgrounded without the screen on, let alone fully
-  /// force-quit) until the next cold start.
+  /// native tier accordingly.
   Future<void> refresh() async {
     try {
       await _evaluate(FirebaseRemoteConfig.instance);
@@ -101,71 +113,79 @@ class DriveDetectionCoordinator {
   }
 
   Future<void> _evaluate(FirebaseRemoteConfig rc) async {
-    // The native tier (motion-sensor activity recognition + a wake
-    // geofence that survives full termination) must never start without
-    // the user's own opt-in: it requests Motion & Fitness / Activity
-    // Recognition and "Always" location, which only happens through the
-    // prominent-disclosure flow in Settings / onboarding. Remote Config
-    // only controls whether the CAPABILITY exists, not consent.
-    final prefs = await SharedPreferences.getInstance();
-    final userOptedIn =
-        prefs.getBool(AutoDriveDetector.prefKeyAutoDetectDrives) ?? false;
-
-    if (!userOptedIn) {
-      if (_nativeActive) {
-        await _ref.read(nativeDriveActivityServiceProvider).stop();
-        _recordingStateSub?.close();
-        _recordingStateSub = null;
-        _nativeActive = false;
-        _fsmActive = false;
-        debugPrint('[DriveCoordinator] User opted out — native tier stopped.');
-      }
-      return;
-    }
-
-    final nativeEnabled = rc.getBool(kNativeActivityDetectFlag);
-    final fsmEnabled = rc.getBool(AutoTripRemoteConfigKeys.fsmEnabled);
-    debugPrint(
-      '[DriveCoordinator] optedIn=true native=$nativeEnabled fsm=$fsmEnabled',
-    );
-
-    if (nativeEnabled && !_nativeActive) {
-      await _enableNative();
-      if (fsmEnabled && !_fsmActive) {
-        await _enableFsm(rc);
-      }
-    }
-    // When native is false: AutoDriveDetector (already enabled by the
-    // Settings toggle itself) continues as the fallback.
-  }
-
-  Future<void> _enableNative() async {
-    _ref.read(autoDriveDetectorProvider).stopForNativeHandoff();
-    await _ref.read(nativeDriveActivityServiceProvider).start();
-    _nativeActive = true;
-    debugPrint('[DriveCoordinator] Native activity detection ACTIVE.');
-  }
-
-  Future<void> _enableFsm(FirebaseRemoteConfig rc) async {
-    // Read optional Remote Config overrides — fall back to defaults if absent.
-    final config = AutoTripDetectionConfig.fromRemoteValues(
+    await evaluateWithFlags(
+      nativeEnabled: rc.getBool(kNativeActivityDetectFlag),
+      fsmEnabled: rc.getBool(AutoTripRemoteConfigKeys.fsmEnabled),
       minSpeedKmh: _rcDouble(rc, AutoTripRemoteConfigKeys.minSpeedKmh),
       verifySeconds: _rcInt(rc, AutoTripRemoteConfigKeys.verifySeconds),
       stopSeconds: _rcInt(rc, AutoTripRemoteConfigKeys.stopSeconds),
       finishSeconds: _rcInt(rc, AutoTripRemoteConfigKeys.finishSeconds),
     );
+  }
 
-    final controller = AutoTripLifecycleController(ref: _ref, config: config);
-    // Wire native event stream directly into the FSM.
+  @visibleForTesting
+  Future<void> evaluateWithFlags({
+    required bool nativeEnabled,
+    required bool fsmEnabled,
+    double? minSpeedKmh,
+    int? verifySeconds,
+    int? stopSeconds,
+    int? finishSeconds,
+  }) async {
+    if (_disposed) return;
+
+    // The native tier (motion-sensor activity recognition + a wake geofence
+    // that survives full termination) must never start without the user's own
+    // opt-in.
+    final prefs = await SharedPreferences.getInstance();
+    final userOptedIn =
+        prefs.getBool(AutoDriveDetector.prefKeyAutoDetectDrives) ?? false;
+
+    if (!userOptedIn || !nativeEnabled) {
+      await _stopNativeAndFsm();
+      debugPrint(
+        '[DriveCoordinator] Detection paused '
+        '(optedIn=$userOptedIn nativeEnabled=$nativeEnabled).',
+      );
+      return;
+    }
+
+    debugPrint(
+      '[DriveCoordinator] optedIn=true native=$nativeEnabled fsm=$fsmEnabled',
+    );
+
+    if (!_nativeActive) {
+      await _enableNative();
+    }
+    if (fsmEnabled && !_fsmActive) {
+      final config = AutoTripDetectionConfig.fromRemoteValues(
+        minSpeedKmh: minSpeedKmh,
+        verifySeconds: verifySeconds,
+        stopSeconds: stopSeconds,
+        finishSeconds: finishSeconds,
+      );
+      await _enableFsm(config);
+    } else if (!fsmEnabled && _fsmActive) {
+      await _stopFsmOnly();
+    }
+  }
+
+  Future<void> _enableNative() async {
+    _ref.read(autoDriveDetectorProvider).stopForNativeHandoff();
+    final service = _ref.read(nativeDriveActivityServiceProvider);
+    _activeNativeService = service;
+    await service.start();
+    _nativeActive = true;
+    debugPrint('[DriveCoordinator] Native activity detection ACTIVE.');
+  }
+
+  Future<void> _enableFsm(AutoTripDetectionConfig config) async {
+    final controller =
+        _fsmControllerOverride ??
+        AutoTripLifecycleController(ref: _ref, config: config);
+    _fsmController = controller;
     controller.start(nativeEvents);
 
-    // -------------------------------------------------------------------------
-    // Automatic 150m wake geofence
-    // Plant a wake geofence immediately (we are idle, parked).
-    // Keep it in sync whenever recording state changes:
-    //   idle/saving → plant (car is parked, arm the geofence)
-    //   recording   → clear (car is moving, geofence not needed)
-    // -------------------------------------------------------------------------
     final nativeService = _ref.read(nativeDriveActivityServiceProvider);
 
     // Plant now if not already recording.
@@ -174,7 +194,28 @@ class DriveDetectionCoordinator {
       await nativeService.plantWakeGeofence();
     }
 
-    // Watch future state transitions.
+    // Re-arm wake geofence whenever FSM returns to idle after verification
+    // failure/timeout, short-trip discard, or finalization (in addition to
+    // RecordingState transitions below).
+    _decisionSub?.cancel();
+    _decisionSub = controller.decisions.listen((decision) {
+      if (_disposed) return;
+      final returnedToIdle =
+          decision.toState == AutoTripFsmState.idle &&
+          (decision.event == AutoTripLifecycleEvent.cancelGpsVerification ||
+              decision.event == AutoTripLifecycleEvent.discardShortTrip ||
+              decision.event == AutoTripLifecycleEvent.finalizeTrip);
+      if (returnedToIdle &&
+          _ref.read(tripRecordingProvider).status != RecordingState.recording) {
+        unawaited(nativeService.plantWakeGeofence());
+        debugPrint(
+          '[DriveCoordinator] FSM idle (${decision.event.name}) — wake geofence re-armed.',
+        );
+      }
+    });
+
+    // Keep wake geofence in sync with recording state transitions.
+    _recordingStateSub?.close();
     _recordingStateSub = _ref.listen<TripRecordingState>(
       tripRecordingProvider,
       (previous, next) async {
@@ -182,13 +223,11 @@ class DriveDetectionCoordinator {
         final isRecording = next.status == RecordingState.recording;
 
         if (!wasRecording && isRecording) {
-          // Trip just started — clear geofence (car moving, no need for it).
           await nativeService.clearWakeGeofence();
           debugPrint(
             '[DriveCoordinator] Trip started — wake geofence cleared.',
           );
         } else if (wasRecording && !isRecording) {
-          // Trip just ended / idle — plant geofence (car parked).
           await nativeService.plantWakeGeofence();
           debugPrint('[DriveCoordinator] Trip ended — wake geofence planted.');
         }
@@ -200,6 +239,26 @@ class DriveDetectionCoordinator {
     debugPrint(
       '[DriveCoordinator] Auto-trip FSM ACTIVE + wake geofence armed.',
     );
+  }
+
+  Future<void> _stopFsmOnly() async {
+    await _decisionSub?.cancel();
+    _decisionSub = null;
+    _recordingStateSub?.close();
+    _recordingStateSub = null;
+    await _fsmController?.dispose();
+    _fsmController = null;
+    _fsmActive = false;
+  }
+
+  Future<void> _stopNativeAndFsm() async {
+    final service = _activeNativeService;
+    _activeNativeService = null;
+    await _stopFsmOnly();
+    if (_nativeActive) {
+      _nativeActive = false;
+      await (service ?? NativeDriveActivityService.instance).stop();
+    }
   }
 
   double? _rcDouble(FirebaseRemoteConfig rc, String key) {
@@ -221,11 +280,8 @@ class DriveDetectionCoordinator {
   }
 
   Future<void> dispose() async {
-    _recordingStateSub?.close();
-    _recordingStateSub = null;
-    if (_nativeActive) {
-      await _ref.read(nativeDriveActivityServiceProvider).stop();
-    }
+    _disposed = true;
+    await _stopNativeAndFsm();
   }
 }
 

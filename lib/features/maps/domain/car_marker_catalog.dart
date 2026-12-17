@@ -102,19 +102,45 @@ abstract final class CarMarkerCatalog {
     if (spaced.isEmpty) return 'Car';
     return spaced
         .split(' ')
-        .map((word) => word.isEmpty ? word : word[0].toUpperCase() + word.substring(1))
+        .map(
+          (word) =>
+              word.isEmpty ? word : word[0].toUpperCase() + word.substring(1),
+        )
         .join(' ');
   }
 
-  static Future<CarMarkerOption> getSelected() async {
+  static String displayNameForId(String? id) {
+    if (id == null ||
+        id.trim().isEmpty ||
+        id == CarMarkerOption.defaultOption.id) {
+      return '';
+    }
+    return _displayNameFor(id);
+  }
+
+  static Future<String?> getSelectedId() async {
     final prefs = await SharedPreferences.getInstance();
-    final id = prefs.getString(_prefKeySelected);
-    if (id == null) return CarMarkerOption.defaultOption;
+    return prefs.getString(_prefKeySelected);
+  }
+
+  static Future<CarMarkerOption> optionForId(String? id) async {
+    if (id == null || id.isEmpty || id == CarMarkerOption.defaultOption.id) {
+      return CarMarkerOption.defaultOption;
+    }
     final options = await loadAvailable();
+    final exact = options.where((option) => option.id == id);
+    if (exact.isNotEmpty) return exact.first;
+    final targetBase = _baseName(id).toLowerCase();
     return options.firstWhere(
-      (option) => option.id == id,
+      (option) =>
+          !option.isDefault && _baseName(option.id).toLowerCase() == targetBase,
       orElse: () => CarMarkerOption.defaultOption,
     );
+  }
+
+  static Future<CarMarkerOption> getSelected() async {
+    final id = await getSelectedId();
+    return optionForId(id);
   }
 
   static Future<void> setSelected(CarMarkerOption option) async {

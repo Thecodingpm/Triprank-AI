@@ -55,7 +55,8 @@ class _DriveTogetherShareSheetState
       final success = await TripShareService.captureAndShare(
         repaintKey: _cardKey,
         shareText: shareText,
-        pixelRatio: 2.0,
+        pixelRatio: 1.5,
+        sharePositionOrigin: TripShareService.resolveShareOrigin(context),
       );
 
       if (success && mounted) {
@@ -126,7 +127,10 @@ class _DriveTogetherShareSheetState
             // Card Preview Area
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 8,
+                ),
                 child: Center(
                   child: RepaintBoundary(
                     key: _cardKey,

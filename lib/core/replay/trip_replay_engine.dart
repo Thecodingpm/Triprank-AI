@@ -160,14 +160,12 @@ class TripReplayEngine {
     final diffMs = lastTs.difference(firstTs).inMilliseconds;
     _hasValidTimestamps = diffMs > 1000 && !lastTs.isBefore(firstTs);
 
-    if (_hasValidTimestamps) {
-      _totalDurationMs = diffMs;
-      if (trip.duration.inMilliseconds > _totalDurationMs) {
-        _totalDurationMs = trip.duration.inMilliseconds;
-      }
-    } else {
-      _totalDurationMs = trip.duration.inMilliseconds;
-    }
+    // Use the actual GPS timestamp span when valid timestamps exist so the
+    // final segment reaches endProgress == 1.0 simultaneously with the progress
+    // bar (even when trip.duration includes trailing stationary/parked time).
+    _totalDurationMs = _hasValidTimestamps
+        ? diffMs
+        : trip.duration.inMilliseconds;
 
     double cumulative = 0;
     final distances = <double>[];
@@ -466,11 +464,15 @@ class TripReplayEngine {
 
   // ── Event triggering ────────────────────────────────
 
+  DateTime get _timelineOrigin => _hasValidTimestamps && _points.isNotEmpty
+      ? _points.first.timestamp
+      : trip.startTime;
+
   void _checkEvents() {
     final elapsed = Duration(
-      milliseconds: (trip.duration.inMilliseconds * _progress).round(),
+      milliseconds: (totalDuration.inMilliseconds * _progress).round(),
     );
-    final tripStart = trip.startTime;
+    final tripStart = _timelineOrigin;
 
     for (final event in _events) {
       if (_triggeredEvents.contains(event.id)) continue;
@@ -487,9 +489,9 @@ class TripReplayEngine {
   void _recomputeTriggeredEvents() {
     _triggeredEvents.clear();
     final elapsed = Duration(
-      milliseconds: (trip.duration.inMilliseconds * _progress).round(),
+      milliseconds: (totalDuration.inMilliseconds * _progress).round(),
     );
-    final tripStart = trip.startTime;
+    final tripStart = _timelineOrigin;
     for (final event in _events) {
       if (event.timestamp.difference(tripStart) <= elapsed) {
         _triggeredEvents.add(event.id);
@@ -515,9 +517,9 @@ class TripReplayEngine {
 
   /// Sorted event progress values for skip navigation.
   List<double> get _eventProgresses {
-    if (_events.isEmpty || trip.duration.inMilliseconds <= 0) return [];
-    final tripStart = trip.startTime;
-    final totalMs = trip.duration.inMilliseconds;
+    final totalMs = totalDuration.inMilliseconds;
+    if (_events.isEmpty || totalMs <= 0) return [];
+    final tripStart = _timelineOrigin;
     return _events.map((e) {
       final ms = e.timestamp.difference(tripStart).inMilliseconds;
       return (ms / totalMs).clamp(0.0, 1.0);

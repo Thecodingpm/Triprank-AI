@@ -14,6 +14,11 @@ class TripFeedbackReport extends Equatable {
   final List<CoachInsight> insights;
   final List<String> improvementTips;
   final TripScoreBreakdown breakdown;
+  final String? routeLabel;
+  final String headline;
+  final String summary;
+  final double avgSpeedKmh;
+  final double maxSpeedKmh;
 
   const TripFeedbackReport({
     required this.tripId,
@@ -26,10 +31,15 @@ class TripFeedbackReport extends Equatable {
     required this.insights,
     required this.improvementTips,
     required this.breakdown,
+    this.routeLabel,
+    this.headline = '',
+    this.summary = '',
+    this.avgSpeedKmh = 0,
+    this.maxSpeedKmh = 0,
   });
 
   @override
-  List<Object?> get props => [tripId];
+  List<Object?> get props => [tripId, overallScore, headline];
 }
 
 class TripScoreBreakdown extends Equatable {
@@ -41,6 +51,12 @@ class TripScoreBreakdown extends Equatable {
   final int negativeEvents;
   final int positiveEvents;
   final double smoothDrivingPercent;
+  final int harshBrakingCount;
+  final int harshAccelerationCount;
+  final int sharpTurnCount;
+  final int suddenStopCount;
+  final int speedingCount;
+  final int phoneUsageCount;
 
   const TripScoreBreakdown({
     required this.smoothDriving,
@@ -51,6 +67,12 @@ class TripScoreBreakdown extends Equatable {
     required this.negativeEvents,
     required this.positiveEvents,
     required this.smoothDrivingPercent,
+    this.harshBrakingCount = 0,
+    this.harshAccelerationCount = 0,
+    this.sharpTurnCount = 0,
+    this.suddenStopCount = 0,
+    this.speedingCount = 0,
+    this.phoneUsageCount = 0,
   });
 
   @override

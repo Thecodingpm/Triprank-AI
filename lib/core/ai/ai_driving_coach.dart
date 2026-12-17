@@ -29,25 +29,39 @@ class AiDrivingCoach {
   // Trip Feedback Report
   // ─────────────────────────────────────────────────────────
 
-  /// Generate a comprehensive trip feedback report.
+  /// Generate a comprehensive, plain-language trip feedback report.
   TripFeedbackReport generateTripReport(Trip trip) {
     final analytics = trip.analytics ?? TripAnalytics.empty;
     final events = trip.events;
     final tripScore = DriverScoringEngine.computeTripScore(analytics);
 
-    final insights = generateInsights(analytics, events);
+    final routeLabel = _buildRouteLabel(trip);
+    final insights = generateInsights(
+      analytics,
+      events,
+      tripStartTime: trip.startTime,
+      startAddress: trip.startAddress,
+      endAddress: trip.endAddress,
+    );
     final tips = _generateTripImprovementTips(analytics, events);
 
     final negativeEvents = events.where((e) => e.isNegative).length;
     final positiveEvents = events.length - negativeEvents;
 
-    // Calculate smooth driving percentage
+    // Smooth driving percentage based on duration without harsh maneuvers.
     final totalDurationSecs = analytics.totalDuration.inSeconds;
-    final eventPenaltySeconds = negativeEvents * 5; // ~5s per event
+    final eventPenaltySeconds = negativeEvents * 5;
     final smoothSeconds = max(0, totalDurationSecs - eventPenaltySeconds);
     final smoothPercent = totalDurationSecs > 0
         ? (smoothSeconds / totalDurationSecs * 100).clamp(0.0, 100.0)
         : 100.0;
+
+    final takeaway = _buildTripTakeaway(
+      analytics: analytics,
+      tripScore: tripScore,
+      smoothPercent: smoothPercent,
+      distanceKm: analytics.totalDistanceKm,
+    );
 
     return TripFeedbackReport(
       tripId: trip.id,
@@ -68,7 +82,18 @@ class AiDrivingCoach {
         negativeEvents: negativeEvents,
         positiveEvents: positiveEvents,
         smoothDrivingPercent: smoothPercent,
+        harshBrakingCount: analytics.harshBrakingCount,
+        harshAccelerationCount: analytics.harshAccelerationCount,
+        sharpTurnCount: analytics.sharpTurnCount,
+        suddenStopCount: analytics.suddenStopCount,
+        speedingCount: analytics.speedingCount,
+        phoneUsageCount: analytics.phoneUsageCount,
       ),
+      routeLabel: routeLabel,
+      headline: takeaway.headline,
+      summary: takeaway.summary,
+      avgSpeedKmh: analytics.avgSpeedKmh,
+      maxSpeedKmh: analytics.maxSpeedKmh,
     );
   }
 
@@ -575,174 +600,196 @@ class AiDrivingCoach {
   }
 
   // ─────────────────────────────────────────────────────────
-  // Original Insights (per-trip)
+  // Specific, plain-English Insights (per-trip)
   // ─────────────────────────────────────────────────────────
 
   List<CoachInsight> generateInsights(
     TripAnalytics analytics,
-    List<DrivingEvent> events,
-  ) {
+    List<DrivingEvent> events, {
+    DateTime? tripStartTime,
+    String? startAddress,
+    String? endAddress,
+  }) {
     final insights = <CoachInsight>[];
+    final brakingTotal =
+        analytics.harshBrakingCount + analytics.suddenStopCount;
 
-    insights.add(_overallFeedback(analytics));
-
-    if (analytics.harshBrakingCount > 0) {
+    if (brakingTotal > 0) {
+      final brakingEvents = events
+          .where(
+            (e) =>
+                e.type == DrivingEventType.harshBraking ||
+                e.type == DrivingEventType.suddenStop,
+          )
+          .toList();
+      final timing = _describeEventMoments(
+        brakingEvents,
+        tripStartTime: tripStartTime,
+        totalDuration: analytics.totalDuration,
+        startAddress: startAddress,
+        endAddress: endAddress,
+      );
+      final noun = brakingTotal == 1 ? 'hard stop' : 'hard stops';
       insights.add(
         CoachInsight(
-          title: 'Braking Pattern',
+          title: brakingTotal >= 3 ? 'Several $noun' : 'Hard braking',
           message:
-              'You braked harshly ${analytics.harshBrakingCount} time${analytics.harshBrakingCount > 1 ? 's' : ''}. '
-              'This increases brake wear and fuel consumption.',
-          priority: analytics.harshBrakingCount > 3
+              'You hit the brakes hard $brakingTotal time${brakingTotal == 1 ? '' : 's'}$timing. '
+              'Late braking leaves less reaction space and makes the cabin lurch.',
+          priority: brakingTotal >= 3
               ? InsightPriority.critical
               : InsightPriority.important,
           actionableAdvice:
-              'Try to anticipate traffic flow and brake gradually. '
-              'Look further ahead to spot slowdowns early.',
+              'Lift off the gas 2–3 seconds earlier when traffic ahead slows down.',
           emoji: '🛑',
         ),
       );
     }
 
     if (analytics.harshAccelerationCount > 0) {
+      final accelEvents = events
+          .where((e) => e.type == DrivingEventType.harshAcceleration)
+          .toList();
+      final timing = _describeEventMoments(
+        accelEvents,
+        tripStartTime: tripStartTime,
+        totalDuration: analytics.totalDuration,
+        startAddress: startAddress,
+        endAddress: endAddress,
+      );
+      final count = analytics.harshAccelerationCount;
       insights.add(
         CoachInsight(
-          title: 'Acceleration Style',
+          title: count >= 3 ? 'Rushed pull-aways' : 'Quick throttle bursts',
           message:
-              'You accelerated aggressively ${analytics.harshAccelerationCount} time${analytics.harshAccelerationCount > 1 ? 's' : ''}. '
-              'Smooth acceleration saves fuel.',
-          priority: InsightPriority.moderate,
+              'You pulled away sharply $count time${count == 1 ? '' : 's'}$timing. '
+              'Punching the throttle jolts passengers and wastes fuel.',
+          priority: count >= 3
+              ? InsightPriority.important
+              : InsightPriority.moderate,
           actionableAdvice:
-              'Accelerate steadily to your target speed. '
-              'Imagine an egg under the pedal.',
+              'Take an extra 2 seconds to roll up to speed after stops.',
           emoji: '🏎️',
         ),
       );
     }
 
     if (analytics.sharpTurnCount > 0) {
+      final turnEvents = events
+          .where((e) => e.type == DrivingEventType.sharpTurn)
+          .toList();
+      final timing = _describeEventMoments(
+        turnEvents,
+        tripStartTime: tripStartTime,
+        totalDuration: analytics.totalDuration,
+        startAddress: startAddress,
+        endAddress: endAddress,
+      );
+      final count = analytics.sharpTurnCount;
       insights.add(
         CoachInsight(
-          title: 'Cornering',
+          title: count >= 4 ? 'Fast corners' : 'Sharp turns',
           message:
-              '${analytics.sharpTurnCount} sharp turn${analytics.sharpTurnCount > 1 ? 's' : ''} detected. '
-              'High lateral G-forces reduce tire grip.',
-          priority: analytics.sharpTurnCount > 5
+              'You took $count turn${count == 1 ? '' : 's'} with extra speed$timing. '
+              'Carrying speed into bends makes the car lean and reduces grip.',
+          priority: count >= 5
               ? InsightPriority.critical
               : InsightPriority.moderate,
           actionableAdvice:
-              'Slow down before entering a curve, not during the turn. '
-              'Gradual steering inputs improve safety.',
+              'Finish slowing down while the car is still straight before steering in.',
           emoji: '🔄',
         ),
       );
     }
 
-    if (analytics.suddenStopCount > 0) {
-      insights.add(
-        CoachInsight(
-          title: 'Sudden Stops',
-          message:
-              'You braked suddenly ${analytics.suddenStopCount} time${analytics.suddenStopCount > 1 ? 's' : ''}. '
-              'This can cause rear-end collisions.',
-          priority: InsightPriority.critical,
-          actionableAdvice:
-              'Maintain a safe following distance and scan intersections ahead.',
-          emoji: '🚨',
-        ),
-      );
-    }
-
     if (analytics.speedingCount > 0) {
+      final speedEvents = events
+          .where((e) => e.type == DrivingEventType.speeding)
+          .toList();
+      final timing = _describeEventMoments(
+        speedEvents,
+        tripStartTime: tripStartTime,
+        totalDuration: analytics.totalDuration,
+        startAddress: startAddress,
+        endAddress: endAddress,
+      );
+      final count = analytics.speedingCount;
       insights.add(
         CoachInsight(
-          title: 'Speed Management',
+          title: 'Fast pace',
           message:
-              '${analytics.speedingCount} high-speed instance${analytics.speedingCount > 1 ? 's' : ''} recorded. '
-              'Maximum speed: ${analytics.maxSpeedKmh.toStringAsFixed(0)} km/h.',
+              'High speed showed up $count time${count == 1 ? '' : 's'}$timing '
+              '(peaking at ${analytics.maxSpeedKmh.toStringAsFixed(0)} km/h). '
+              'Extra speed shrinks stopping room fast.',
           priority: InsightPriority.critical,
           actionableAdvice:
-              'Maintaining speed limits reduces accident risk by up to 50%. '
-              'Use cruise control on highways.',
+              'Pick a comfortable cruising speed instead of surging past traffic.',
           emoji: '⚡',
         ),
       );
     }
 
     if (analytics.phoneUsageCount > 0) {
+      final phoneEvents = events
+          .where((e) => e.type == DrivingEventType.phoneUsage)
+          .toList();
+      final timing = _describeEventMoments(
+        phoneEvents,
+        tripStartTime: tripStartTime,
+        totalDuration: analytics.totalDuration,
+        startAddress: startAddress,
+        endAddress: endAddress,
+      );
+      final count = analytics.phoneUsageCount;
       insights.add(
         CoachInsight(
-          title: 'Focus & Attention',
+          title: 'Phone handling',
           message:
-              'Possible phone handling detected ${analytics.phoneUsageCount} time${analytics.phoneUsageCount > 1 ? 's' : ''}. '
-              'Distracted driving is a leading cause of accidents.',
+              'Your phone moved while rolling $count time${count == 1 ? '' : 's'}$timing. '
+              'Even a quick glance takes your eyes off the road.',
           priority: InsightPriority.critical,
           actionableAdvice:
-              'Mount your phone securely and set up navigation before driving. '
-              'Enable Do Not Disturb mode.',
+              'Mount your phone and set your route before putting the car in Drive.',
           emoji: '📵',
         ),
       );
     }
 
-    insights.add(
-      CoachInsight(
-        title: 'Fuel Efficiency',
-        message:
-            'Estimated consumption: ${analytics.fuelEfficiencyEstimate.toStringAsFixed(1)} L/100km. '
-            '${_fuelEfficiencyComment(analytics.fuelEfficiencyEstimate)}',
-        priority: InsightPriority.moderate,
-        emoji: '⛽',
-      ),
-    );
-
-    // Smooth driving percentage
-    final totalNegative =
-        analytics.harshBrakingCount +
-        analytics.harshAccelerationCount +
-        analytics.sharpTurnCount +
-        analytics.suddenStopCount +
-        analytics.speedingCount;
-    final totalSecs = analytics.totalDuration.inSeconds;
-    final penaltySecs = totalNegative * 5;
-    final smoothSecs = max(0, totalSecs - penaltySecs);
-    final smoothPercent = totalSecs > 0
-        ? (smoothSecs / totalSecs * 100).clamp(0.0, 100.0)
-        : 100.0;
-
-    insights.add(
-      CoachInsight(
-        title: 'Smooth Driving',
-        message:
-            'You maintained smooth driving for ${smoothPercent.toStringAsFixed(0)}% of the trip.',
-        priority: smoothPercent >= 80
-            ? InsightPriority.positive
-            : InsightPriority.moderate,
-        emoji: smoothPercent >= 80 ? '🧈' : '📊',
-      ),
-    );
-
-    if (analytics.overallScore >= 85) {
+    // Always surface what the driver did well on THIS trip.
+    final distLabel = analytics.totalDistanceKm.toStringAsFixed(1);
+    if (brakingTotal == 0 &&
+        analytics.harshAccelerationCount == 0 &&
+        analytics.sharpTurnCount == 0 &&
+        analytics.speedingCount == 0 &&
+        analytics.phoneUsageCount == 0) {
       insights.add(
-        const CoachInsight(
-          title: 'Excellent Driving!',
-          message: 'Your driving was smooth and safe. Keep up the great work!',
+        CoachInsight(
+          title: 'Controlled from start to finish',
+          message:
+              'Zero hard stops, quick launches, or sharp corners across $distLabel km. '
+              'This is the kind of drive passengers barely notice.',
           priority: InsightPriority.positive,
-          emoji: '🌟',
+          emoji: '✓',
         ),
       );
-    }
-
-    if (analytics.smoothnessScore >= 90 &&
-        analytics.harshBrakingCount == 0 &&
-        analytics.harshAccelerationCount == 0) {
+    } else if (brakingTotal == 0) {
       insights.add(
         const CoachInsight(
-          title: 'Silk Smooth',
+          title: 'Calm braking throughout',
           message:
-              'Exceptionally smooth driving detected. Your passengers would love this ride!',
+              'Every slowdown on this drive was gradual with zero sudden stops — great anticipation in traffic.',
           priority: InsightPriority.positive,
-          emoji: '🧈',
+          emoji: '✓',
+        ),
+      );
+    } else if (analytics.harshAccelerationCount == 0) {
+      insights.add(
+        const CoachInsight(
+          title: 'Gentle starts',
+          message:
+              'Your pull-aways and throttle transitions stayed smooth across the whole trip.',
+          priority: InsightPriority.positive,
+          emoji: '✓',
         ),
       );
     }
@@ -751,97 +798,177 @@ class AiDrivingCoach {
   }
 
   // ─────────────────────────────────────────────────────────
-  // Improvement Tips
+  // Focused Improvement Tips (non-redundant, concrete)
   // ─────────────────────────────────────────────────────────
 
-  /// Generate contextual improvement tips for a single trip.
+  /// Generate 1–2 specific action items matched to the trip's main gap.
   List<String> _generateTripImprovementTips(
     TripAnalytics analytics,
     List<DrivingEvent> events,
   ) {
     final tips = <String>[];
+    final brakingTotal =
+        analytics.harshBrakingCount + analytics.suddenStopCount;
 
-    // Braking tips
-    if (analytics.harshBrakingCount > 0) {
+    if (brakingTotal > 0) {
       tips.add(
-        'Look 12-15 seconds ahead to anticipate stops. '
-        'This gives you enough time to brake gently.',
-      );
-      if (analytics.harshBrakingCount > 3) {
-        tips.add(
-          'You braked suddenly near ${analytics.harshBrakingCount > 5 ? 'many' : 'several'} points. '
-          'Try coasting before applying brakes.',
-        );
-      }
-    }
-
-    // Acceleration tips
-    if (analytics.harshAccelerationCount > 0) {
-      tips.add(
-        'Take 5-8 seconds to reach cruising speed from a stop. '
-        'Gradual acceleration reduces fuel usage by up to 20%.',
+        'Coast 2–3 seconds earlier as traffic slows ahead — that alone would eliminate most of this trip\'s ${brakingTotal == 1 ? 'hard stop' : '$brakingTotal hard stops'}.',
       );
     }
-
-    // Cornering tips
-    if (analytics.sharpTurnCount > 0) {
+    if (analytics.harshAccelerationCount > 0 && tips.length < 2) {
       tips.add(
-        'Reduce speed before turns, not during. '
-        'The "slow in, smooth out" technique improves grip and safety.',
+        'Ease smoothly onto the pedal over 4–5 seconds after stops instead of snapping to speed.',
       );
     }
-
-    // Speed tips
-    if (analytics.speedingCount > 0) {
+    if (analytics.sharpTurnCount > 0 && tips.length < 2) {
       tips.add(
-        'Use cruise control on highways to maintain consistent speed. '
-        'Every 10 km/h over the limit increases fuel consumption by 10%.',
+        'Finish braking before turning the wheel so corners feel flat and balanced.',
       );
     }
-
-    // Phone usage
-    if (analytics.phoneUsageCount > 0) {
+    if (analytics.speedingCount > 0 && tips.length < 2) {
       tips.add(
-        'Set your destination and music before you start driving. '
-        'Even 2 seconds of looking away covers 30+ meters at highway speed.',
+        'Hold a steady pace rather than speeding up between traffic gaps.',
       );
     }
-
-    // General tips based on score
-    final score = analytics.overallScore;
-    if (score < 50) {
-      tips.add(
-        'Focus on just one skill per trip. Today, try eliminating harsh braking entirely.',
-      );
-    } else if (score < 70) {
-      tips.add(
-        'You\'re building good habits. Maintain 3 car lengths of following distance to improve braking scores.',
-      );
-    } else if (score < 85) {
-      tips.add(
-        'Solid driving! For the next level, work on feathering the throttle and brake pedal.',
-      );
-    } else {
-      tips.add(
-        'Excellent driving! Challenge yourself to maintain this standard for 5 consecutive trips.',
-      );
+    if (analytics.phoneUsageCount > 0 && tips.length < 2) {
+      tips.add('Keep your phone mounted or hands-free before pulling out.');
     }
 
-    // Smoothness
-    if (analytics.smoothnessScore < 70) {
+    if (tips.isEmpty) {
       tips.add(
-        'Practice progressive steering: make small, smooth adjustments rather than jerky corrections.',
-      );
-    }
-
-    // Stability
-    if (analytics.stabilityScore < 70) {
-      tips.add(
-        'Secure your phone mount firmly and avoid resting your arm on the window — it affects sensor readings and vehicle stability.',
+        'Keep this rhythm going — repeating calm stops and steady turns builds your streak fast.',
       );
     }
 
     return tips;
+  }
+
+  static String? _buildRouteLabel(Trip trip) {
+    final start = trip.startAddress?.trim();
+    final end = trip.endAddress?.trim();
+    final hasStart = start != null && start.isNotEmpty;
+    final hasEnd = end != null && end.isNotEmpty;
+    if (hasStart && hasEnd) return '$start → $end';
+    if (hasStart) return start;
+    if (hasEnd) return end;
+    final name = trip.name?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return null;
+  }
+
+  static ({String headline, String summary}) _buildTripTakeaway({
+    required TripAnalytics analytics,
+    required TripScore tripScore,
+    required double smoothPercent,
+    required double distanceKm,
+  }) {
+    final brakingTotal =
+        analytics.harshBrakingCount + analytics.suddenStopCount;
+    final accelCount = analytics.harshAccelerationCount;
+    final turnCount = analytics.sharpTurnCount;
+    final distText = distanceKm.toStringAsFixed(1);
+    final smoothText = smoothPercent.toStringAsFixed(0);
+
+    if (brakingTotal == 0 &&
+        accelCount == 0 &&
+        turnCount == 0 &&
+        analytics.speedingCount == 0 &&
+        analytics.phoneUsageCount == 0) {
+      return (
+        headline: 'Smooth, steady drive',
+        summary:
+            'No hard stops or abrupt turns across $distText km — calm control from start to finish.',
+      );
+    }
+
+    // Highlight the single clearest driver for why points were lost.
+    if (brakingTotal >= accelCount &&
+        brakingTotal >= turnCount &&
+        brakingTotal > 0) {
+      return (
+        headline:
+            'Mostly smooth, $brakingTotal hard ${brakingTotal == 1 ? 'stop' : 'stops'}',
+        summary:
+            'Your drive stayed calm $smoothText% of the time, with $brakingTotal late ${brakingTotal == 1 ? 'brake' : 'brakes'} taking the biggest bite out of your score.',
+      );
+    }
+
+    if (accelCount >= turnCount && accelCount > 0) {
+      return (
+        headline:
+            'Clean braking, $accelCount quick ${accelCount == 1 ? 'launch' : 'launches'}',
+        summary:
+            'You kept steady control for $smoothText% of the trip; easing onto the throttle will raise your next score fast.',
+      );
+    }
+
+    if (turnCount > 0) {
+      return (
+        headline:
+            'Steady pace, $turnCount sharp ${turnCount == 1 ? 'turn' : 'turns'}',
+        summary:
+            'Your straight-line flow held steady ($smoothText% smooth), while slowing slightly earlier before corners will balance the ride.',
+      );
+    }
+
+    if (analytics.speedingCount > 0) {
+      return (
+        headline: 'Watch high-speed stretches',
+        summary:
+            'You hit ${analytics.maxSpeedKmh.toStringAsFixed(0)} km/h during the drive; holding a steadier pace keeps braking room comfortable.',
+      );
+    }
+
+    return (
+      headline: 'Solid everyday drive',
+      summary:
+          'You kept smooth control for $smoothText% of this $distText km trip with minor areas to polish.',
+    );
+  }
+
+  static String _describeEventMoments(
+    List<DrivingEvent> matchingEvents, {
+    DateTime? tripStartTime,
+    Duration totalDuration = Duration.zero,
+    String? startAddress,
+    String? endAddress,
+  }) {
+    if (matchingEvents.isEmpty || tripStartTime == null) return '';
+
+    final sorted = List<DrivingEvent>.of(matchingEvents)
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+    final offsets = <String>[];
+    for (final event in sorted.take(2)) {
+      final mins = event.timestamp.difference(tripStartTime).inMinutes;
+      final secs = event.timestamp.difference(tripStartTime).inSeconds;
+      if (secs < 60) {
+        final s = max(1, secs);
+        offsets.add('${s}s in');
+      } else {
+        offsets.add('${mins}m in');
+      }
+    }
+
+    final firstFrac = totalDuration.inSeconds > 0
+        ? sorted.first.timestamp.difference(tripStartTime).inSeconds /
+              totalDuration.inSeconds
+        : 0.5;
+    final cleanStart = startAddress?.trim();
+    final cleanEnd = endAddress?.trim();
+
+    String? placeHint;
+    if (firstFrac <= 0.25 && cleanStart != null && cleanStart.isNotEmpty) {
+      placeHint = 'near $cleanStart';
+    } else if (firstFrac >= 0.75 && cleanEnd != null && cleanEnd.isNotEmpty) {
+      placeHint = 'approaching $cleanEnd';
+    }
+
+    final timePart = offsets.join(' & ');
+    if (placeHint != null) {
+      return ' ($timePart, $placeHint)';
+    }
+    return ' ($timePart)';
   }
 
   /// Generate daily tips based on aggregated analytics.
@@ -1059,43 +1186,6 @@ class AiDrivingCoach {
   // ─────────────────────────────────────────────────────────
   // Helpers
   // ─────────────────────────────────────────────────────────
-
-  CoachInsight _overallFeedback(TripAnalytics analytics) {
-    final score = analytics.overallScore;
-    if (score >= 90) {
-      return CoachInsight(
-        title: 'Trip Grade: ${analytics.grade}',
-        message: 'Outstanding driving! Score: ${score.toStringAsFixed(0)}/100.',
-        priority: InsightPriority.positive,
-        emoji: '🏆',
-      );
-    } else if (score >= 70) {
-      return CoachInsight(
-        title: 'Trip Grade: ${analytics.grade}',
-        message:
-            'Good driving with room for improvement. Score: ${score.toStringAsFixed(0)}/100.',
-        priority: InsightPriority.moderate,
-        emoji: '👍',
-      );
-    } else {
-      return CoachInsight(
-        title: 'Trip Grade: ${analytics.grade}',
-        message:
-            'Some driving patterns need attention. Score: ${score.toStringAsFixed(0)}/100.',
-        priority: InsightPriority.important,
-        actionableAdvice:
-            'Review the detailed breakdown below and focus on your weakest area.',
-        emoji: '📊',
-      );
-    }
-  }
-
-  String _fuelEfficiencyComment(double efficiency) {
-    if (efficiency < 6) return 'Very efficient driving!';
-    if (efficiency < 8) return 'Average fuel consumption.';
-    if (efficiency < 10) return 'Could be more fuel-efficient.';
-    return 'Consider smoother driving to save fuel.';
-  }
 
   String _categoryAdvice(String category) {
     switch (category) {

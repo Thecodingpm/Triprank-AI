@@ -9,7 +9,7 @@ import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
 import 'package:trip_pulse_ai/core/premium/premium_feature.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
-import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
+import 'package:trip_pulse_ai/ui/premium_screen/paywall_v2_view.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Leaderboard Screen — Tesla × Strava Dark Edition
@@ -33,11 +33,7 @@ class LeaderboardScreen extends ConsumerWidget {
     // the real App Store/Play Store build.
     final allowTestBypass = kDebugMode || kPaywallTestDismissBuild;
     if (!isPro && !allowTestBypass) {
-      return EnroadPaywallView(
-        allowDismiss: false,
-        hero: PaywallHero.rank,
-        onClose: () {},
-      );
+      return PaywallV2View(allowDismiss: false, onClose: () {});
     }
 
     return Scaffold(

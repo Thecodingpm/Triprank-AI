@@ -238,6 +238,7 @@ void main() {
         );
 
         bool recapOpened = false;
+        bool shareOpened = false;
 
         await tester.pumpWidget(
           MaterialApp(
@@ -250,6 +251,7 @@ void main() {
                 scoreValue: 96.0,
                 scoreGrade: 'A+',
                 onViewRecap: () => recapOpened = true,
+                onShare: () => shareOpened = true,
                 onDismiss: () {},
               ),
             ),
@@ -260,7 +262,12 @@ void main() {
         expect(find.text('14.8 km'), findsOneWidget);
         expect(find.text('25:00'), findsOneWidget);
         expect(find.text('96 (A+)'), findsOneWidget);
+        expect(find.text('SHARE'), findsOneWidget);
         expect(find.text('VIEW FULL RECAP'), findsOneWidget);
+
+        await tester.tap(find.text('SHARE'));
+        await tester.pump();
+        expect(shareOpened, isTrue);
 
         await tester.tap(find.text('VIEW FULL RECAP'));
         await tester.pump();

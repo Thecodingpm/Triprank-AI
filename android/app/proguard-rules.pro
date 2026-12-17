@@ -4,8 +4,19 @@
 -keep class io.flutter.util.** { *; }
 -dontwarn io.flutter.**
 
-# ── App Entry Point ───────────────────────────────────────────
+# ── App Entry Point, Native Receivers & Platform Plugins ───────
 -keep class com.trippulse.triprank.MainActivity { *; }
+-keep class com.trippulse.triprank.ActivityRecognitionPlugin** { *; }
+-keep class com.trippulse.triprank.ActivityRecognitionReceiver { *; }
+-keep class com.trippulse.triprank.WakeGeofenceReceiver { *; }
+-keep class com.trippulse.triprank.AutoDriveBootReceiver { *; }
+-keep class com.trippulse.triprank.CarShowroomPlugin** { *; }
+-keep class com.trippulse.triprank.PlayBillingTokenPlugin** { *; }
+
+# Keep WebView JS bridge methods invoked natively from showroom HTML/JS
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
 # ── Annotations & Desugaring Attributes ────────────────────────
 -keepattributes *Annotation*

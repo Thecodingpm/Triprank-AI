@@ -70,131 +70,136 @@ class FriendProfileBaseSummary {
 /// Does not rebuild on live presence pulses or live Drive Together status transitions.
 final friendProfileBaseSummaryProvider =
     FutureProvider.family<FriendProfileBaseSummary, String>((
-  ref,
-  friendUid,
-) async {
-  final firestore = FirebaseFirestore.instance;
-  final currentUid = FirebaseAuth.instance.currentUser?.uid;
+      ref,
+      friendUid,
+    ) async {
+      final firestore = FirebaseFirestore.instance;
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
 
-  double? driverIndex;
-  int totalTrips = 0;
-  double totalDistanceKm = 0.0;
-  String? vehicle;
-  String? vehicleEmoji;
-  String? grade;
-  FriendProfile? fallbackProfile;
+      double? driverIndex;
+      int totalTrips = 0;
+      double totalDistanceKm = 0.0;
+      String? vehicle;
+      String? vehicleEmoji;
+      String? grade;
+      FriendProfile? fallbackProfile;
 
-  // Fire both reads concurrently — they're independent — instead of paying
-  // for two sequential round trips. Let failures propagate instead of
-  // swallowing them: a permission-denied or network error used to leave the
-  // UI silently showing all-zero stats with no indication anything failed;
-  // the screen already has a proper error state (friend_profile_screen.dart)
-  // that was never reachable because of that swallow.
-  final leaderFuture = firestore.collection('leaderboard').doc(friendUid).get();
-  final sessionsFuture = currentUid == null
-      ? null
-      : firestore
-          .collection('driveTogetherSessions')
-          .where('participantIds', arrayContains: currentUid)
-          .where('status', isEqualTo: 'completed')
-          .limit(20)
+      // Fire both reads concurrently — they're independent — instead of paying
+      // for two sequential round trips. Let failures propagate instead of
+      // swallowing them: a permission-denied or network error used to leave the
+      // UI silently showing all-zero stats with no indication anything failed;
+      // the screen already has a proper error state (friend_profile_screen.dart)
+      // that was never reachable because of that swallow.
+      final leaderFuture = firestore
+          .collection('leaderboard')
+          .doc(friendUid)
           .get();
+      final sessionsFuture = currentUid == null
+          ? null
+          : firestore
+                .collection('driveTogetherSessions')
+                .where('participantIds', arrayContains: currentUid)
+                .where('status', isEqualTo: 'completed')
+                .limit(20)
+                .get();
 
-  final leaderDoc = await leaderFuture;
-  if (leaderDoc.exists) {
-    final data = leaderDoc.data() ?? {};
-    final scoreNum = data['driverScore'] as num?;
-    if (scoreNum != null && scoreNum > 0 && !scoreNum.isNaN) {
-      driverIndex = scoreNum.toDouble();
-    }
-    totalTrips = (data['totalTrips'] as num?)?.toInt() ?? 0;
-    totalDistanceKm = (data['totalDistanceKm'] as num?)?.toDouble() ?? 0.0;
-    vehicle = data['vehicle'] as String?;
-    vehicleEmoji = data['vehicleEmoji'] as String?;
-    grade = data['grade'] as String?;
+      final leaderDoc = await leaderFuture;
+      if (leaderDoc.exists) {
+        final data = leaderDoc.data() ?? {};
+        final scoreNum = data['driverScore'] as num?;
+        if (scoreNum != null && scoreNum > 0 && !scoreNum.isNaN) {
+          driverIndex = scoreNum.toDouble();
+        }
+        totalTrips = (data['totalTrips'] as num?)?.toInt() ?? 0;
+        totalDistanceKm = (data['totalDistanceKm'] as num?)?.toDouble() ?? 0.0;
+        vehicle = data['vehicle'] as String?;
+        vehicleEmoji = data['vehicleEmoji'] as String?;
+        grade = data['grade'] as String?;
 
-    fallbackProfile = FriendProfile(
-      uid: friendUid,
-      displayName: data['displayName'] as String? ?? 'Driver',
-      avatarId: data['avatarId'] as String? ?? 'img1',
-    );
-  }
-
-  final sharedSessions = <DriveTogetherSession>[];
-  if (sessionsFuture != null) {
-    final snap = await sessionsFuture;
-    for (final doc in snap.docs) {
-      final session = DriveTogetherSession.fromMap(doc.data(), doc.id);
-      if (session.participantIds.contains(friendUid)) {
-        sharedSessions.add(session);
+        fallbackProfile = FriendProfile(
+          uid: friendUid,
+          displayName: data['displayName'] as String? ?? 'Driver',
+          avatarId: data['avatarId'] as String? ?? 'img1',
+          carMarkerId: data['carMarkerId'] as String?,
+        );
       }
-    }
-  }
 
-  return FriendProfileBaseSummary(
-    fallbackProfile: fallbackProfile,
-    driverIndex: driverIndex,
-    totalTrips: totalTrips,
-    totalDistanceKm: totalDistanceKm,
-    vehicle: vehicle,
-    vehicleEmoji: vehicleEmoji,
-    grade: grade,
-    sharedSessions: sharedSessions,
-  );
-});
+      final sharedSessions = <DriveTogetherSession>[];
+      if (sessionsFuture != null) {
+        final snap = await sessionsFuture;
+        for (final doc in snap.docs) {
+          final session = DriveTogetherSession.fromMap(doc.data(), doc.id);
+          if (session.participantIds.contains(friendUid)) {
+            sharedSessions.add(session);
+          }
+        }
+      }
+
+      return FriendProfileBaseSummary(
+        fallbackProfile: fallbackProfile,
+        driverIndex: driverIndex,
+        totalTrips: totalTrips,
+        totalDistanceKm: totalDistanceKm,
+        vehicle: vehicle,
+        vehicleEmoji: vehicleEmoji,
+        grade: grade,
+        sharedSessions: sharedSessions,
+      );
+    });
 
 /// Provider fetching privacy-safe public details for a friend by UID.
 /// Re-evaluates reactively with live presence and active convoys while keeping
 /// the base profile cached so the UI does not trigger full-screen loading transitions.
 final friendProfileDetailsProvider =
     FutureProvider.family<FriendProfileDetails, String>((ref, friendUid) async {
-  final base = await ref.watch(
-    friendProfileBaseSummaryProvider(friendUid).future,
-  );
-
-  // 1. Verify friendship state from friends stream
-  final friends = ref.watch(friendsProvider).valueOrNull ?? const [];
-  FriendProfile? friend = friends.cast<FriendProfile?>().firstWhere(
-    (f) => f?.uid == friendUid,
-    orElse: () => null,
-  );
-
-  final isFriend = friend != null;
-  friend ??= base.fallbackProfile ??
-      FriendProfile(
-        uid: friendUid,
-        displayName: 'Driver',
-        avatarId: 'img1',
+      final base = await ref.watch(
+        friendProfileBaseSummaryProvider(friendUid).future,
       );
 
-  // 2. Live Presence (Driving Now status)
-  bool isDrivingNow = false;
-  if (isFriend) {
-    final presences =
-        ref.watch(friendPresenceProvider).valueOrNull ?? const [];
-    isDrivingNow = presences.any((p) => p.uid == friendUid && p.isFresh);
-  }
+      // 1. Verify friendship state from friends stream
+      final friends = ref.watch(friendsProvider).valueOrNull ?? const [];
+      FriendProfile? friend = friends.cast<FriendProfile?>().firstWhere(
+        (f) => f?.uid == friendUid,
+        orElse: () => null,
+      );
 
-  // 3. Active Drive Together session membership
-  DriveTogetherMembership? activeConvoyMembership;
-  final activeMembership = ref.watch(activeDriveTogetherSessionProvider);
-  if (activeMembership != null &&
-      activeMembership.session.participantIds.contains(friendUid)) {
-    activeConvoyMembership = activeMembership;
-  }
+      final isFriend = friend != null;
+      friend ??=
+          base.fallbackProfile ??
+          FriendProfile(
+            uid: friendUid,
+            displayName: 'Driver',
+            avatarId: 'img1',
+          );
 
-  return FriendProfileDetails(
-    profile: friend,
-    driverIndex: base.driverIndex,
-    totalTrips: base.totalTrips,
-    totalDistanceKm: base.totalDistanceKm,
-    vehicle: base.vehicle,
-    vehicleEmoji: base.vehicleEmoji,
-    grade: base.grade,
-    isDrivingNow: isDrivingNow,
-    sharedDrivesCount: base.sharedSessions.length,
-    sharedSessions: base.sharedSessions,
-    activeConvoyMembership: activeConvoyMembership,
-    isFriend: isFriend,
-  );
-});
+      // 2. Live Presence (Driving Now status)
+      bool isDrivingNow = false;
+      if (isFriend) {
+        final presences =
+            ref.watch(friendPresenceProvider).valueOrNull ?? const [];
+        isDrivingNow = presences.any((p) => p.uid == friendUid && p.isFresh);
+      }
+
+      // 3. Active Drive Together session membership
+      DriveTogetherMembership? activeConvoyMembership;
+      final activeMembership = ref.watch(activeDriveTogetherSessionProvider);
+      if (activeMembership != null &&
+          activeMembership.session.participantIds.contains(friendUid)) {
+        activeConvoyMembership = activeMembership;
+      }
+
+      return FriendProfileDetails(
+        profile: friend,
+        driverIndex: base.driverIndex,
+        totalTrips: base.totalTrips,
+        totalDistanceKm: base.totalDistanceKm,
+        vehicle: base.vehicle,
+        vehicleEmoji: base.vehicleEmoji,
+        grade: base.grade,
+        isDrivingNow: isDrivingNow,
+        sharedDrivesCount: base.sharedSessions.length,
+        sharedSessions: base.sharedSessions,
+        activeConvoyMembership: activeConvoyMembership,
+        isFriend: isFriend,
+      );
+    });

@@ -31,6 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
 import 'package:trip_pulse_ai/core/tracking/drive_activity_event.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
+import 'package:trip_pulse_ai/services/notification_service/notification_service.dart';
 
 import 'auto_trip_detection_config.dart';
 import 'auto_trip_state.dart';
@@ -249,7 +250,10 @@ class AutoTripLifecycleController {
           'buffered_points': result.bufferedSamples.length,
         },
       );
-      _beginTripRecording(initialBuffer: result.bufferedSamples);
+      _beginTripRecording(
+        initialBuffer: result.bufferedSamples,
+        peakSpeedKmh: result.peakSpeedKmh,
+      );
     } else {
       final reason = _mapVerificationOutcome(result.outcome);
       _transitionTo(AutoTripFsmState.idle);
@@ -283,7 +287,10 @@ class AutoTripLifecycleController {
   // Trip recording
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> _beginTripRecording({List<GpsPoint>? initialBuffer}) async {
+  Future<void> _beginTripRecording({
+    List<GpsPoint>? initialBuffer,
+    double peakSpeedKmh = 0.0,
+  }) async {
     final recording = _ref.read(tripRecordingProvider);
     if (recording.status != RecordingState.idle) {
       // A trip is already running (e.g. manual) — abort auto start
@@ -310,8 +317,23 @@ class AutoTripLifecycleController {
     );
     _logAnalytics('auto_trip_started');
 
+    final detectedSpeedKmh = peakSpeedKmh > 0
+        ? peakSpeedKmh
+        : _config.minimumSpeedKmh;
+    unawaited(_notifyAutoDriveStarted(detectedSpeedKmh));
+
     // Monitor the active GPS stream for stop/resume detection
     _startActiveGpsMonitoring();
+  }
+
+  Future<void> _notifyAutoDriveStarted(double speedKmh) async {
+    try {
+      await _ref
+          .read(notificationServiceProvider)
+          .showAutoDriveStarted(speedMph: speedKmh * 0.621371);
+    } catch (e) {
+      debugPrint('[AutoTripFSM] Auto-start notification failed: $e');
+    }
   }
 
   void _startActiveGpsMonitoring() {

@@ -215,15 +215,9 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                         ),
                         _MenuItem(
                           icon: Icons.bar_chart_rounded,
-                          label: 'ANALYTICS',
-                          subtitle: 'Drive insights & trends',
+                          label: 'STATS',
+                          subtitle: 'Trends, speed & driving breakdown',
                           onTap: () => context.push(AppRoutes.analytics),
-                        ),
-                        _MenuItem(
-                          icon: Icons.smart_toy_rounded,
-                          label: 'AI COACH',
-                          subtitle: 'Personalized driving tips',
-                          onTap: () => context.push(AppRoutes.aiCoach),
                         ),
 
                         const SizedBox(height: 20),

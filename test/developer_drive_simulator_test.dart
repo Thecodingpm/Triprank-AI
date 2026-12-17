@@ -43,4 +43,31 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'buildRoadSimulationRoute follows real road geometry across speed bands',
+    () {
+      final pkPoints = DeveloperDriveSimulator.buildRoadSimulationRoute(
+        timeZoneOffsetHours: 5,
+        startTime: DateTime(2026, 12, 2, 1, 0),
+      );
+      expect(pkPoints, hasLength(DeveloperDriveSimulator.defaultTotalPoints));
+      expect(pkPoints.first.latitude, closeTo(33.684419, 0.001));
+      expect(pkPoints.first.longitude, closeTo(73.047884, 0.001));
+      expect(pkPoints.last.latitude, isNot(equals(pkPoints.first.latitude)));
+
+      final speedsKmh = pkPoints.map((p) => p.speedKmh).toList();
+      expect(speedsKmh.any((s) => s < 50), isTrue);
+      expect(speedsKmh.any((s) => s >= 50 && s < 80), isTrue);
+      expect(speedsKmh.any((s) => s >= 80 && s < 110), isTrue);
+      expect(speedsKmh.any((s) => s >= 110), isTrue);
+
+      final sfPoints = DeveloperDriveSimulator.buildRoadSimulationRoute(
+        referenceLatitude: 37.7749,
+        referenceLongitude: -122.4194,
+      );
+      expect(sfPoints.first.latitude, closeTo(37.774939, 0.001));
+      expect(sfPoints.first.longitude, closeTo(-122.419449, 0.001));
+    },
+  );
 }

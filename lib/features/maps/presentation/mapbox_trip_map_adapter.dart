@@ -21,6 +21,15 @@ import 'vehicle_marker_helper.dart';
 // segment across it.
 const double _routeSegmentBreakMeters = 1000.0;
 
+// This car pack's `.glb` exports face this many degrees off from their
+// direction of travel at `model-rotation: 0` (visually: pointing hard left
+// of straight ahead) — the same fixed-offset correction Mapbox's own
+// `location-indicator` examples apply for the same reason. Recalibrate if a
+// model still looks rotated after this is applied.
+const double _vehicleModelYawOffsetDegrees = 90.0;
+
+double _normalizeDegrees(double degrees) => ((degrees % 360) + 360) % 360;
+
 double _haversineMeters(MapCoordinate a, MapCoordinate b) {
   const earthRadiusMeters = 6371000.0;
   final lat1 = a.latitude * math.pi / 180.0;
@@ -93,12 +102,22 @@ class MapboxTripMapAdapter implements ITripMapController {
   static const String endMarkerLayerId = 'triprank_end_marker_layer';
   static const String vehicle3dSourceId = 'triprank_vehicle_3d_source';
   static const String vehicle3dLayerId = 'triprank_vehicle_3d_layer';
+  static const String extraVehicles3dSourceId =
+      'triprank_extra_vehicles_3d_source';
+  static const String extraVehicles3dLayerId =
+      'triprank_extra_vehicles_3d_layer';
 
   String? _vehicle3dModelAssetPath;
   String? _appliedVehicle3dModelAssetPath;
   bool _vehicle3dLayerAdded = false;
   bool _isUpdatingVehicle3d = false;
   bool _pendingVehicle3dUpdate = false;
+
+  List<Extra3dVehicleMarker> _extraVehicles3d = const [];
+  bool _extraVehicles3dLayerAdded = false;
+  bool _isUpdatingExtraVehicles3d = false;
+  bool _pendingExtraVehicles3dUpdate = false;
+  final Set<String> _registeredExtraModelIds = {};
 
   bool _isStyleLoaded = false;
   bool get isStyleLoaded => _isStyleLoaded;
@@ -270,6 +289,9 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (_vehicle3dModelAssetPath != null) {
       _scheduleVehicle3dUpdate();
     }
+    if (_extraVehicles3d.isNotEmpty) {
+      _scheduleExtraVehicles3dUpdate();
+    }
     onStateChanged?.call();
   }
 
@@ -404,6 +426,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     _isStyleLoaded = false;
     _startEndMarkersAdded = false;
     _vehicle3dLayerAdded = false;
+    _extraVehicles3dLayerAdded = false;
+    _registeredExtraModelIds.clear();
     _route.clear();
   }
 
@@ -438,6 +462,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     _customConeBytes = null;
     _vehicle3dLayerAdded = false;
     _appliedVehicle3dModelAssetPath = null;
+    _extraVehicles3dLayerAdded = false;
+    _registeredExtraModelIds.clear();
   }
 
   EdgeInsets _viewportPadding = EdgeInsets.zero;
@@ -513,6 +539,7 @@ class MapboxTripMapAdapter implements ITripMapController {
     if (bearing != null) _currentBearing = bearing;
 
     _lastCameraCenter = null;
+    _consecutiveImplausibleJumps = 0;
     if (_lastVehicleState != null && isReady) {
       await _animateToVehicle(_lastVehicleState!, followHeading: followHeading);
     }
@@ -544,6 +571,10 @@ class MapboxTripMapAdapter implements ITripMapController {
   double _lastCameraBearing = 0.0;
   double _lastBearingDelta = 0.0;
   DateTime? _lastVehicleUpdateAt;
+  int _consecutiveImplausibleJumps = 0;
+  // Reject at most this many consecutive "implausible jump" samples before
+  // trusting the new fix and resyncing — see the comment at the reject site.
+  static const int _maxConsecutiveImplausibleJumps = 3;
 
   static double _approxMeters(MapCoordinate a, MapCoordinate b) {
     const metersPerDegree = 111320.0;
@@ -742,7 +773,11 @@ class MapboxTripMapAdapter implements ITripMapController {
           mb.GeoJsonSource(id: vehicle3dSourceId, data: pointJson),
         );
       } else {
-        await style.setStyleSourceProperty(vehicle3dSourceId, 'data', pointJson);
+        await style.setStyleSourceProperty(
+          vehicle3dSourceId,
+          'data',
+          pointJson,
+        );
       }
 
       final layerExists = await style.styleLayerExists(vehicle3dLayerId);
@@ -758,6 +793,9 @@ class MapboxTripMapAdapter implements ITripMapController {
         final normalizedScale = await GlbModelBounds.viewportScaleForAsset(
           modelUri,
         );
+        final groundOffset = await GlbModelBounds.groundOffsetForAsset(
+          modelUri,
+        );
         final layer = mb.ModelLayer(
           id: vehicle3dLayerId,
           sourceId: vehicle3dSourceId,
@@ -765,26 +803,217 @@ class MapboxTripMapAdapter implements ITripMapController {
           modelType: mb.ModelType.LOCATION_INDICATOR,
           modelScaleMode: mb.ModelScaleMode.VIEWPORT,
           modelScale: [normalizedScale, normalizedScale, normalizedScale],
-          modelRotation: [0.0, 0.0, state.bearing],
-          modelCastShadows: true,
-          modelReceiveShadows: true,
+          modelRotation: [
+            0.0,
+            0.0,
+            _normalizeDegrees(state.bearing + _vehicleModelYawOffsetDegrees),
+          ],
+          // The mesh's own lowest point rarely sits exactly at its origin
+          // (see groundOffsetForAsset) — cancel that out so `GROUND`
+          // actually anchors the wheels, not wherever the origin happened
+          // to land, instead of the car hovering over (or sinking into)
+          // the road.
+          modelTranslation: [0.0, 0.0, -groundOffset * normalizedScale],
+          // Shadows need real terrain/lighting context to read as solid;
+          // on this flat, dark automotive map they only ever showed up as
+          // a flickering smudge under the car. Off keeps the puck clean.
+          modelCastShadows: false,
+          modelReceiveShadows: false,
           modelElevationReference: mb.ModelElevationReference.GROUND,
         );
         await style.addLayer(layer);
+        // `model-rotation`/`model-translation`/`model-scale` are
+        // Transitionable style properties — Mapbox eases each change over
+        // ~300ms by default. We already smooth the heading ourselves
+        // (see setVehiclePosition) to match the real GPS update cadence;
+        // stacking the engine's own easing on top of that double-smooths
+        // every update, which is what read as the car's heading and
+        // ground contact never quite settling. Updates should snap
+        // straight to the value we just computed.
+        for (final property in [
+          'model-rotation-transition',
+          'model-translation-transition',
+          'model-scale-transition',
+        ]) {
+          await style.setStyleLayerProperty(vehicle3dLayerId, property, {
+            'duration': 0,
+            'delay': 0,
+          });
+        }
         _vehicle3dLayerAdded = true;
         _appliedVehicle3dModelAssetPath = assetPath;
         // Inform route renderer so future route updates stay anchored beneath
         // the 3D car layer.
         annotationLayerHint = vehicle3dLayerId;
       } else {
-        await style.setStyleLayerProperty(
-          vehicle3dLayerId,
-          'model-rotation',
-          [0.0, 0.0, state.bearing],
-        );
+        await style.setStyleLayerProperty(vehicle3dLayerId, 'model-rotation', [
+          0.0,
+          0.0,
+          _normalizeDegrees(state.bearing + _vehicleModelYawOffsetDegrees),
+        ]);
       }
     } catch (e) {
       debugPrint('[Mapbox] 3D vehicle layer error: $e');
+    }
+  }
+
+  /// Registers and updates additional 3D `.glb` vehicles (e.g. friends or
+  /// Drive Together teammates) rendered alongside the user's own vehicle.
+  Future<void> setExtra3dVehicles(List<Extra3dVehicleMarker> markers) async {
+    if (listEquals(_extraVehicles3d, markers)) return;
+    _extraVehicles3d = List<Extra3dVehicleMarker>.unmodifiable(markers);
+    if (!isReady || !_isStyleLoaded || _mapboxMap == null) return;
+    _scheduleExtraVehicles3dUpdate();
+  }
+
+  static String extraVehicleModelId(String assetPath) =>
+      'triprank_extra_model:$assetPath';
+
+  @visibleForTesting
+  static Future<String> buildExtra3dVehiclesGeoJson(
+    List<Extra3dVehicleMarker> markers,
+  ) async {
+    final features = <Map<String, dynamic>>[];
+    for (final marker in markers) {
+      final modelUri = marker.modelAssetPath.startsWith('asset://')
+          ? marker.modelAssetPath
+          : 'asset://${marker.modelAssetPath}';
+      final s = await GlbModelBounds.viewportScaleForAsset(modelUri);
+      final groundOffset = await GlbModelBounds.groundOffsetForAsset(modelUri);
+      features.add({
+        'type': 'Feature',
+        'id': marker.id,
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [
+            marker.coordinate.longitude,
+            marker.coordinate.latitude,
+          ],
+        },
+        'properties': {
+          'modelId': extraVehicleModelId(marker.modelAssetPath),
+          'scale': [s, s, s],
+          'rotation': [
+            0.0,
+            0.0,
+            _normalizeDegrees(marker.bearing + _vehicleModelYawOffsetDegrees),
+          ],
+          'translation': [0.0, 0.0, -groundOffset * s],
+        },
+      });
+    }
+    return jsonEncode({'type': 'FeatureCollection', 'features': features});
+  }
+
+  void _scheduleExtraVehicles3dUpdate() {
+    if (!isReady || !_isStyleLoaded || _mapboxMap == null) return;
+    if (_isUpdatingExtraVehicles3d) {
+      _pendingExtraVehicles3dUpdate = true;
+      return;
+    }
+    _isUpdatingExtraVehicles3d = true;
+    unawaited(_drainExtraVehicles3dUpdates());
+  }
+
+  Future<void> _drainExtraVehicles3dUpdates() async {
+    try {
+      do {
+        _pendingExtraVehicles3dUpdate = false;
+        await _applyExtraVehicles3dUpdate();
+      } while (_pendingExtraVehicles3dUpdate &&
+          isReady &&
+          _isStyleLoaded &&
+          _mapboxMap != null);
+    } finally {
+      _isUpdatingExtraVehicles3d = false;
+    }
+  }
+
+  Future<void> _applyExtraVehicles3dUpdate() async {
+    final map = _mapboxMap;
+    if (map == null || !_isStyleLoaded) return;
+    final style = map.style;
+    final markers = _extraVehicles3d;
+
+    try {
+      if (markers.isEmpty) {
+        if (_extraVehicles3dLayerAdded) {
+          if (await style.styleLayerExists(extraVehicles3dLayerId)) {
+            await style.removeStyleLayer(extraVehicles3dLayerId);
+          }
+          if (await style.styleSourceExists(extraVehicles3dSourceId)) {
+            await style.removeStyleSource(extraVehicles3dSourceId);
+          }
+          _extraVehicles3dLayerAdded = false;
+        }
+        return;
+      }
+
+      for (final marker in markers) {
+        final modelId = extraVehicleModelId(marker.modelAssetPath);
+        if (_registeredExtraModelIds.contains(modelId)) continue;
+        final modelUri = marker.modelAssetPath.startsWith('asset://')
+            ? marker.modelAssetPath
+            : 'asset://${marker.modelAssetPath}';
+        try {
+          await style.addStyleModel(modelId, modelUri);
+          _registeredExtraModelIds.add(modelId);
+        } catch (e) {
+          debugPrint('[Mapbox] addStyleModel error for $modelId: $e');
+        }
+      }
+
+      final geoJson = await buildExtra3dVehiclesGeoJson(markers);
+      if (!isReady || !_isStyleLoaded) return;
+
+      final sourceExists = await style.styleSourceExists(
+        extraVehicles3dSourceId,
+      );
+      if (!sourceExists) {
+        await style.addSource(
+          mb.GeoJsonSource(id: extraVehicles3dSourceId, data: geoJson),
+        );
+      } else {
+        await style.setStyleSourceProperty(
+          extraVehicles3dSourceId,
+          'data',
+          geoJson,
+        );
+      }
+
+      final layerExists = await style.styleLayerExists(extraVehicles3dLayerId);
+      if (!layerExists) {
+        final layer = mb.ModelLayer(
+          id: extraVehicles3dLayerId,
+          sourceId: extraVehicles3dSourceId,
+          modelIdExpression: const ['get', 'modelId'],
+          modelType: mb.ModelType.LOCATION_INDICATOR,
+          modelScaleMode: mb.ModelScaleMode.VIEWPORT,
+          modelScaleExpression: const ['get', 'scale'],
+          modelRotationExpression: const ['get', 'rotation'],
+          modelTranslationExpression: const ['get', 'translation'],
+          modelCastShadows: false,
+          modelReceiveShadows: false,
+          modelElevationReference: mb.ModelElevationReference.GROUND,
+        );
+        await style.addLayer(layer);
+        // See the matching comment in _applyVehicle3dUpdate: these
+        // properties ease by default, which double-smooths on top of the
+        // per-feature values we already compute fresh each update.
+        for (final property in [
+          'model-rotation-transition',
+          'model-translation-transition',
+          'model-scale-transition',
+        ]) {
+          await style.setStyleLayerProperty(extraVehicles3dLayerId, property, {
+            'duration': 0,
+            'delay': 0,
+          });
+        }
+        _extraVehicles3dLayerAdded = true;
+      }
+    } catch (e) {
+      debugPrint('[Mapbox] extra 3D vehicles layer error: $e');
     }
   }
 
@@ -826,14 +1055,30 @@ class MapboxTripMapAdapter implements ITripMapController {
       // indoors/under cover) is far more likely bad data than a real move.
       // Drop just this one sample rather than yanking the camera there and
       // back on the next (corrected) fix.
+      //
+      // Dropping a sample never advances _lastCameraCenter, though — if the
+      // vehicle is genuinely moving fast (or the reference point itself was
+      // the bad fix), every subsequent real position is compared against
+      // that same stale point, looks like an even bigger "jump", and gets
+      // rejected too. Left unbounded this locks the camera (and the route
+      // the vehicle visibly drifts off of) in place forever, since nothing
+      // ever again looks "plausible" relative to a point it's now moved far
+      // away from. Cap consecutive rejections and resync once we hit it —
+      // the same reset-after-N-rejects rule live-GPS outlier filters
+      // commonly use to recover from a bad reference point.
       final elapsedS = (updateIntervalMs ?? 300) / 1000.0;
       const maxPlausibleMetersPerSecond = 60.0; // ~216 km/h, generous cap
-      if (elapsedS > 0 && jumpMeters / elapsedS > maxPlausibleMetersPerSecond) {
+      if (elapsedS > 0 &&
+          jumpMeters / elapsedS > maxPlausibleMetersPerSecond &&
+          _consecutiveImplausibleJumps < _maxConsecutiveImplausibleJumps) {
+        _consecutiveImplausibleJumps++;
         debugPrint(
-          '[Mapbox] ignoring implausible GPS jump (${jumpMeters.toStringAsFixed(1)}m in ${elapsedS}s)',
+          '[Mapbox] ignoring implausible GPS jump (${jumpMeters.toStringAsFixed(1)}m in '
+          '${elapsedS}s), reject #$_consecutiveImplausibleJumps',
         );
         return;
       }
+      _consecutiveImplausibleJumps = 0;
 
       // Visual deadband check for camera stability: if the vehicle is
       // stationary / idling (< 3.0 km/h), do not snap the camera for
@@ -975,6 +1220,8 @@ class MapboxTripMapAdapter implements ITripMapController {
     _isStyleLoaded = false;
     _startEndMarkersAdded = false;
     _vehicle3dLayerAdded = false;
+    _extraVehicles3dLayerAdded = false;
+    _registeredExtraModelIds.clear();
     try {
       await _mapboxMap!.loadStyleURI(styleUri);
       debugPrint('[Mapbox] style loaded: $styleUri');

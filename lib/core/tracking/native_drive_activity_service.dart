@@ -84,6 +84,9 @@ class NativeDriveActivityService {
     // Tell native layer to begin activity recognition.
     try {
       await _methodChannel.invokeMethod<void>('startActivityRecognition');
+    } on MissingPluginException catch (e) {
+      debugPrint('[NativeActivity] startActivityRecognition missing: $e');
+      return;
     } on PlatformException catch (e) {
       debugPrint('[NativeActivity] startActivityRecognition failed: $e');
       return;
@@ -111,6 +114,8 @@ class NativeDriveActivityService {
 
     try {
       await _methodChannel.invokeMethod<void>('stopActivityRecognition');
+    } on MissingPluginException catch (e) {
+      debugPrint('[NativeActivity] stopActivityRecognition missing: $e');
     } on PlatformException catch (e) {
       debugPrint('[NativeActivity] stopActivityRecognition failed: $e');
     }
@@ -128,28 +133,26 @@ class NativeDriveActivityService {
   // Low-power 150m wake geofence (terminated-app background wake-up)
   // ---------------------------------------------------------------------------
 
-  /// Plants a 150 m circular CLCircularRegion geofence at the user's current
-  /// parked location.  When the user drives away and exits the geofence iOS
-  /// wakes the app—even if it was fully terminated—allowing drive detection to
-  /// start automatically without user interaction.
-  ///
-  /// Call this once after a trip ends (or on first FSM startup when idle).
-  /// Requires "Always" location permission on iOS.
+  /// Plants a 150 m circular geofence at the user's current parked location so
+  /// exiting the area wakes drive detection even if the app is backgrounded.
   Future<void> plantWakeGeofence() async {
     try {
       await _methodChannel.invokeMethod<void>('plantWakeGeofence');
       debugPrint('[NativeActivity] Wake geofence planted.');
+    } on MissingPluginException catch (e) {
+      debugPrint('[NativeActivity] plantWakeGeofence unavailable: $e');
     } on PlatformException catch (e) {
       debugPrint('[NativeActivity] plantWakeGeofence failed: $e');
     }
   }
 
-  /// Clears the wake geofence.  Call this when a trip starts so the geofence
-  /// does not fire spuriously while the car is already in motion.
+  /// Clears the wake geofence when a trip starts so it does not fire mid-drive.
   Future<void> clearWakeGeofence() async {
     try {
       await _methodChannel.invokeMethod<void>('clearWakeGeofence');
       debugPrint('[NativeActivity] Wake geofence cleared.');
+    } on MissingPluginException catch (e) {
+      debugPrint('[NativeActivity] clearWakeGeofence unavailable: $e');
     } on PlatformException catch (e) {
       debugPrint('[NativeActivity] clearWakeGeofence failed: $e');
     }
@@ -165,6 +168,9 @@ class NativeDriveActivityService {
         'requestActivityPermission',
       );
       return result ?? false;
+    } on MissingPluginException catch (e) {
+      debugPrint('[NativeActivity] Permission channel unavailable: $e');
+      return false;
     } on PlatformException catch (e) {
       debugPrint('[NativeActivity] Permission request error: $e');
       return false;

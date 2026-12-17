@@ -341,3 +341,32 @@ class NativeMapMarker {
     identityHashCode(image),
   );
 }
+
+/// Additional 3D `.glb` vehicle marker rendered alongside the main vehicle
+/// (e.g. friends or Drive Together teammates on the map).
+class Extra3dVehicleMarker {
+  final String id;
+  final MapCoordinate coordinate;
+  final double bearing;
+  final String modelAssetPath;
+
+  const Extra3dVehicleMarker({
+    required this.id,
+    required this.coordinate,
+    required this.bearing,
+    required this.modelAssetPath,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Extra3dVehicleMarker &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          coordinate == other.coordinate &&
+          bearing == other.bearing &&
+          modelAssetPath == other.modelAssetPath;
+
+  @override
+  int get hashCode => Object.hash(id, coordinate, bearing, modelAssetPath);
+}

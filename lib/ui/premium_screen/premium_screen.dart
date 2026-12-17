@@ -7,7 +7,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
-import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
+import 'package:trip_pulse_ai/ui/premium_screen/paywall_v2_view.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/subscription_setup_view.dart';
 import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -39,17 +39,6 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnim;
   String _selectedPlan = 'yearly';
-
-  PaywallHero get _paywallHero {
-    switch (widget.feature) {
-      case 'leaderboardAccess':
-        return PaywallHero.rank;
-      case 'advancedAnalytics':
-        return PaywallHero.stats;
-      default:
-        return PaywallHero.dashboard;
-    }
-  }
 
   // Feature list shown on the paywall
   static const _features = [
@@ -131,6 +120,22 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
 
   @override
   Widget build(BuildContext context) {
+    // The in-app close button already refuses to hand out dashboard access
+    // while hard-gated (see handleClose below) — but without this, the
+    // system back gesture/button still pops the route underneath it,
+    // bypassing that check entirely and landing the user on the dashboard
+    // without ever subscribing or starting the trial.
+    final premium = ref.watch(premiumServiceProvider);
+    final rc = ref.watch(revenueCatServiceProvider);
+    final isHardGated =
+        widget.fromOnboarding &&
+        !_kDevAllowDismissOnboardingPaywall &&
+        !(premium.isPremium || rc.isPremium);
+
+    return PopScope(canPop: !isHardGated, child: _buildContent(context));
+  }
+
+  Widget _buildContent(BuildContext context) {
     final premium = ref.watch(premiumServiceProvider);
     final rc = ref.watch(revenueCatServiceProvider);
 
@@ -218,14 +223,13 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen>
       return SubscriptionSetupView(onClose: handleClose);
     }
     if (!rc.isPremium) {
-      return EnroadPaywallView(
+      return PaywallV2View(
         // Match the onboarding entry point: the first-time offer is a hard
         // paywall (no dismiss), every other entry (feature upsells, etc.)
         // stays dismissible. Temporarily forced dismissible for dev testing
         // via _kDevAllowDismissOnboardingPaywall above.
         allowDismiss:
             !widget.fromOnboarding || _kDevAllowDismissOnboardingPaywall,
-        hero: _paywallHero,
         onClose: handleClose,
       );
     }

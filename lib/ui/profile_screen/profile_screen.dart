@@ -10,7 +10,7 @@ import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/services/backend/trusted_backend.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
-import 'package:trip_pulse_ai/ui/widgets/ranked_avatar.dart';
+import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:trip_pulse_ai/ui/widgets/app_dialogs.dart';
@@ -26,6 +26,8 @@ import 'package:trip_pulse_ai/services/notification_service/notification_service
 import 'package:trip_pulse_ai/features/location/social_location_source.dart';
 import 'package:trip_pulse_ai/features/friends/ghost_mode_provider.dart';
 import 'package:trip_pulse_ai/ui/profile_screen/developer_location_sheet.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
+import 'package:trip_pulse_ai/features/maps/presentation/automotive_location_puck.dart';
 import 'package:trip_pulse_ai/features/trip_recording/developer/developer_drive_simulator.dart';
 import 'package:trip_pulse_ai/ui/widgets/referral_code_sheet.dart';
 
@@ -49,12 +51,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String _displayName = 'Driver';
   String _units = 'Metric';
   String? _avatarId;
-  int _xp = 0;
   bool _hideFromLeaderboards = false;
   bool _autoTrack = false;
+  List<String> _missingAutoPermissions = const [];
   bool _isLoading = true;
   bool _isDeletingAccount = false;
   String _appVersion = '1.0.3';
+  int _versionTapCount = 0;
+  DateTime? _lastVersionTap;
   // Account link state
   bool _isLinked = false;
   String? _linkedEmail;
@@ -145,18 +149,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profileService = ref.read(userProfileServiceProvider);
     final name = await profileService.getDisplayName();
     final avatarId = await profileService.getAvatarId();
-    // Load XP for tier display
-    int xp = 0;
-    try {
-      final repo = ref.read(tripRepositoryProvider);
-      final stats = await repo.getUserStats();
-      xp = stats['xp'] as int? ?? 0;
-    } catch (_) {}
     if (mounted) {
       setState(() {
         _displayName = name;
         _avatarId = avatarId;
-        _xp = xp;
         _units = prefs.getString(_PrefKeys.units) ?? 'Metric';
         _hideFromLeaderboards =
             prefs.getBool(_PrefKeys.hideFromLeaderboards) ?? false;
@@ -166,6 +162,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _linkedEmail = profileService.linkedEmail;
         _linkedProvider = profileService.isLinkedToGoogle ? 'Google' : 'Email';
       });
+      await _refreshAutoPermissionStatus();
       if (widget.openLinkDialog) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _showLinkAccountDialog();
@@ -182,6 +179,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _saveBool(String key, bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(key, value);
+  }
+
+  Future<void> _refreshAutoPermissionStatus() async {
+    try {
+      final missing = await missingAutomaticTripPermissions();
+      if (mounted) {
+        setState(() => _missingAutoPermissions = missing);
+      }
+    } catch (_) {}
+  }
+
+  String _autoTrackSubtitle() {
+    if (!_autoTrack) {
+      return 'Automatically start & stop trips while driving in background';
+    }
+    if (_missingAutoPermissions.isNotEmpty) {
+      return 'Needs ${_missingAutoPermissions.join(', ')} in Settings';
+    }
+    final coordinator = ref.read(driveDetectionCoordinatorProvider);
+    if (coordinator.isNativeActive) {
+      return 'Active · Background & closed detection armed';
+    }
+    return 'Active · Background speed detection armed';
   }
 
   Future<void> _handleSignOut(BuildContext context, WidgetRef ref) async {
@@ -216,6 +236,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (context.mounted) {
       context.go(AppRoutes.onboarding);
     }
+  }
+
+  /// Hidden unlock for developer tools (mock location, simulated drive) in a
+  /// standard release build — tap the version row 7 times within 2s of each
+  /// other. Lets App Store reviewers generate a populated trip without a
+  /// special build; documented in the App Review notes.
+  void _handleVersionTap() {
+    final now = DateTime.now();
+    if (_lastVersionTap == null ||
+        now.difference(_lastVersionTap!) > const Duration(seconds: 2)) {
+      _versionTapCount = 0;
+    }
+    _lastVersionTap = now;
+    _versionTapCount++;
+    if (_versionTapCount < 7) return;
+    _versionTapCount = 0;
+    if (reviewerToolsUnlocked) return;
+    setState(() => reviewerToolsUnlocked = true);
+    showAppToast(
+      context,
+      message: 'Developer tools unlocked',
+      icon: Icons.build_rounded,
+    );
   }
 
   Future<void> _handleDeleteAccount() async {
@@ -407,89 +450,187 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // ═══ PROFILE SECTION ═══
+                              // ═══ PROFILE HEADER (Centered Profile Icon) ═══
                               Center(
                                 child: GestureDetector(
                                   onTap: () async {
                                     await context.push(
                                       AppRoutes.avatarSelection,
                                     );
-                                    _loadSettings(); // refresh avatar
+                                    _loadSettings();
                                   },
                                   child: Column(
                                     children: [
-                                      RankedAvatar(
-                                        avatarId: _avatarId,
-                                        size: 90,
-                                        xp: _xp,
-                                        isPro: ref
-                                            .watch(premiumServiceProvider)
-                                            .isPremium,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        _displayName.toUpperCase(),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 3,
-                                          color: Colors.white.withValues(
-                                            alpha: 0.6,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                      Stack(
+                                        clipBehavior: Clip.none,
                                         children: [
-                                          const Icon(
-                                            Icons.edit_rounded,
-                                            size: 11,
-                                            color: Color(0xFF4DB8FF),
+                                          Container(
+                                            width: 78,
+                                            height: 78,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: const Color(0xFF131418),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.16,
+                                                ),
+                                                width: 1.5,
+                                              ),
+                                            ),
+                                            padding: const EdgeInsets.all(3),
+                                            child: Center(
+                                              child: AvatarImage.fromId(
+                                                _avatarId ?? '',
+                                                size: 72,
+                                              ),
+                                            ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'CHANGE AVATAR',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 1.5,
-                                              color: const Color(
-                                                0xFF4DB8FF,
-                                              ).withValues(alpha: 0.85),
+                                          Positioned(
+                                            bottom: 0,
+                                            right: 0,
+                                            child: Container(
+                                              width: 24,
+                                              height: 24,
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF1D1F26),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: Colors.black,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                              child: const Icon(
+                                                Icons.edit_rounded,
+                                                size: 12,
+                                                color: Colors.white70,
+                                              ),
                                             ),
                                           ),
                                         ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'Change icon',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 28),
+                              const SizedBox(height: 22),
 
-                              // Divider
-                              Container(
-                                height: 1,
-                                decoration: const BoxDecoration(
-                                  border: Border(
-                                    top: BorderSide(color: Color(0xFF222222)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-
-                              // Profile rows
-                              _SettingsCard(
-                                children: [
-                                  _SettingsTile(
-                                    icon: Icons.person_outline_rounded,
-                                    title: 'Username',
-                                    trailing: _ValueChevron(
-                                      value: _displayName,
-                                      onTap: _editUsername,
-                                    ),
-                                  ),
-                                ],
+                              // Profile rows: Map Car right above Username
+                              Consumer(
+                                builder: (context, ref, _) {
+                                  final selectedCar =
+                                      ref
+                                          .watch(selectedCarMarkerProvider)
+                                          .asData
+                                          ?.value ??
+                                      CarMarkerOption.defaultOption;
+                                  return _SettingsCard(
+                                    children: [
+                                      _SettingsTile(
+                                        icon:
+                                            Icons.directions_car_filled_rounded,
+                                        title: 'Map Car',
+                                        trailing: GestureDetector(
+                                          onTap: () =>
+                                              context.push(AppRoutes.carMarker),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 28,
+                                                height: 28,
+                                                padding: const EdgeInsets.all(
+                                                  3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xFF16181E,
+                                                  ),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.12,
+                                                        ),
+                                                  ),
+                                                ),
+                                                child: selectedCar.isDefault
+                                                    ? const AutomotiveLocationPuck(
+                                                        size: 18,
+                                                      )
+                                                    : Image.asset(
+                                                        selectedCar.assetPath!,
+                                                        fit: BoxFit.contain,
+                                                        errorBuilder:
+                                                            (
+                                                              _,
+                                                              _,
+                                                              _,
+                                                            ) => const Icon(
+                                                              Icons
+                                                                  .directions_car_filled_rounded,
+                                                              color: Colors
+                                                                  .white70,
+                                                              size: 14,
+                                                            ),
+                                                      ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                      maxWidth: 110,
+                                                    ),
+                                                child: Text(
+                                                  selectedCar.displayName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.55,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Icon(
+                                                Icons.arrow_forward_ios_rounded,
+                                                size: 13,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.28,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        onTap: () =>
+                                            context.push(AppRoutes.carMarker),
+                                      ),
+                                      const _Divider(),
+                                      _SettingsTile(
+                                        icon: Icons.person_outline_rounded,
+                                        title: 'Username',
+                                        trailing: _ValueChevron(
+                                          value: _displayName,
+                                          onTap: _editUsername,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                               const SizedBox(height: 24),
 
@@ -701,8 +842,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   _SettingsTile(
                                     icon: Icons.speed_rounded,
                                     title: 'Auto-Detect Drives',
-                                    subtitle:
-                                        'Auto-starts tracking when driving > 20 mph, auto-stops when parked',
+                                    subtitle: _autoTrackSubtitle(),
                                     trailing: _SettingsSwitch(
                                       value: _autoTrack,
                                       onChanged: (v) async {
@@ -727,32 +867,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         await ref
                                             .read(autoDriveDetectorProvider)
                                             .setEnabled(enabled);
-                                        // Picks up the native, survives-
-                                        // termination detector when the
-                                        // capability is available — flipping
-                                        // the preference alone only reaches
-                                        // the GPS-polling fallback until the
-                                        // next cold start otherwise.
                                         await ref
                                             .read(
                                               driveDetectionCoordinatorProvider,
                                             )
                                             .refresh();
+                                        await _refreshAutoPermissionStatus();
                                       },
                                     ),
-                                  ),
-                                  const _Divider(),
-                                  _SettingsTile(
-                                    icon: Icons.directions_car_filled_rounded,
-                                    title: 'Car Marker',
-                                    subtitle:
-                                        'Choose how your car looks on the map',
-                                    trailing: const Icon(
-                                      Icons.chevron_right,
-                                      color: Colors.white38,
-                                    ),
-                                    onTap: () =>
-                                        context.push(AppRoutes.carMarker),
                                   ),
                                 ],
                               ),
@@ -980,6 +1102,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   _SettingsTile(
                                     icon: Icons.info_outline_rounded,
                                     title: 'TripRank',
+                                    onTap: _handleVersionTap,
                                     trailing: Text(
                                       'v$_appVersion',
                                       style: TextStyle(

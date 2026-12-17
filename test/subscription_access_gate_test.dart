@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/revenue_cat/revenue_cat_service.dart';
-import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
+import 'package:trip_pulse_ai/ui/premium_screen/paywall_v2_view.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/premium_screen.dart';
 import 'package:trip_pulse_ai/ui/premium_screen/subscription_setup_view.dart';
 
@@ -71,11 +71,11 @@ void main() {
       await open(tester, access);
       await tester.pump(const Duration(seconds: 8));
       expect(find.text('Setting things up for you…'), findsOneWidget);
-      expect(find.byType(EnroadPaywallView), findsNothing);
+      expect(find.byType(PaywallV2View), findsNothing);
       access.update(RCStatus.premium);
       await tester.pumpAndSettle();
       expect(find.text('Your dashboard'), findsOneWidget);
-      expect(find.byType(EnroadPaywallView), findsNothing);
+      expect(find.byType(PaywallV2View), findsNothing);
       await close(tester);
     },
   );
@@ -86,7 +86,7 @@ void main() {
     await open(tester, _Access(RCStatus.premium));
     await tester.pumpAndSettle();
     expect(find.text('Your dashboard'), findsOneWidget);
-    expect(find.byType(EnroadPaywallView), findsNothing);
+    expect(find.byType(PaywallV2View), findsNothing);
     await close(tester);
   });
 
@@ -96,12 +96,12 @@ void main() {
       final access = _Access(RCStatus.error);
       await open(tester, access);
       expect(find.text('Couldn’t check your subscription'), findsOneWidget);
-      expect(find.byType(EnroadPaywallView), findsNothing);
+      expect(find.byType(PaywallV2View), findsNothing);
       await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(access.retries, 1);
       expect(find.byType(SubscriptionSetupView), findsOneWidget);
-      expect(find.byType(EnroadPaywallView), findsNothing);
+      expect(find.byType(PaywallV2View), findsNothing);
       access.update(RCStatus.premium);
       await tester.pumpAndSettle();
       expect(find.text('Your dashboard'), findsOneWidget);
@@ -116,7 +116,7 @@ void main() {
       await open(tester, access);
       access.update(RCStatus.free);
       await tester.pump();
-      expect(find.byType(EnroadPaywallView), findsOneWidget);
+      expect(find.byType(PaywallV2View), findsOneWidget);
       expect(find.text('Your dashboard'), findsNothing);
       // The close button is replaced by a short countdown ring when the
       // paywall first appears — wait it out before the icon exists to tap.

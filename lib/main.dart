@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:go_router/go_router.dart';
 import 'package:trip_pulse_ai/firebase_options.dart';
 import 'package:trip_pulse_ai/core/locale/locale_provider.dart';
@@ -59,6 +60,7 @@ void main() async {
 
   // Initialize Firebase. Do not swallow init failures because auth depends on it.
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   // Reject requests from copied or scripted clients once enforcement is
   // enabled in Firebase. Debug providers keep local development and widget

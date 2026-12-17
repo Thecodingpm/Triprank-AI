@@ -9,19 +9,32 @@
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		1802A02BBBC037194006147D /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F700DE9BC2C77568CD21FA5D /* Pods_RunnerTests.framework */; };
+		213EDCF33A2DFCEE023FDCA1 /* LiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17B14B08B629F7973E57A232 /* LiveActivityPlugin.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
+		34AA7BDDFBB941BEFE61B72B /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5655A0D03717A83A089BD39F /* TripActivityAttributes.swift */; };
+		35F06D06FE87BF7894ABB837 /* triprank_test_drive.gpx in Resources */ = {isa = PBXBuildFile; fileRef = 8FCD8EAD0C162CCDC612A163 /* triprank_test_drive.gpx */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		4108971EB009AFE67CB25709 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 886E0C09697A3D490990DC30 /* GoogleService-Info.plist */; };
-		35F06D06FE87BF7894ABB837 /* triprank_test_drive.gpx in Resources */ = {isa = PBXBuildFile; fileRef = 8FCD8EAD0C162CCDC612A163 /* triprank_test_drive.gpx */; };
-		51D95E101E8E89220040F4C2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 51D95E111E8E89220040F4C2 /* PrivacyInfo.xcprivacy */; };
+		422ACC7B514B8E72FE704D68 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 12157B1BDE982626085DF27F /* WidgetKit.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		4739A5C1132A61CEE3590534 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AC39946071CB4CC18D1741FD /* Pods_Runner.framework */; };
+		51D95E101E8E89220040F4C2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 51D95E111E8E89220040F4C2 /* PrivacyInfo.xcprivacy */; };
+		5EDF61FA91FFCDB4E9C8E655 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7303D3424BD2603C597ED33A /* ActivityKit.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
+		71ADE8007208966065212232 /* TripRankWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 57B33519C13DCE2E5C3ECA29 /* TripRankWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		78024EF3827707792DCE3FA8 /* TripStreakHomeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC4A8F7BD6F443259FBF37C /* TripStreakHomeWidget.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		857582B019660DFA6D4740A9 /* TripRankWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62F2BFA04CE5AB9D779ED702 /* TripRankWidgetsBundle.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A1B2C3012D8C000100000001 /* ActivityRecognitionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3022D8C000100000001 /* ActivityRecognitionPlugin.swift */; };
 		A1B2C3032D8C000100000001 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3042D8C000100000001 /* CarPlaySceneDelegate.swift */; };
+		B68554F25636B7BA7E791258 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 12157B1BDE982626085DF27F /* WidgetKit.framework */; };
+		BDFBE339DAE090A73C112E62 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B72CB6F26B7FB5319367D007 /* Foundation.framework */; };
+		C0BFEB49FA580885C26E5FEC /* TripLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B1A8C22A8F4EBCC076DE2B /* TripLiveActivityWidget.swift */; };
+		D8D95846446810FDF884C0C3 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7303D3424BD2603C597ED33A /* ActivityKit.framework */; };
+		EC7CD0F4C6ACD5E1A0DC4912 /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5655A0D03717A83A089BD39F /* TripActivityAttributes.swift */; };
+		ED00F52EF3FCCA5E8D3E0B1C /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0DDBFFEBC18F18F8BAE7EF4 /* SwiftUI.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,9 +45,27 @@
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
 		};
+		924B27699FBE2C989BAFD1C1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 26AD05FE462797BC4D363F0B;
+			remoteInfo = TripRankWidgetsExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		56FE6530BED3224600BF7282 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				71ADE8007208966065212232 /* TripRankWidgetsExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -49,14 +80,22 @@
 
 /* Begin PBXFileReference section */
 		061EF280A8F536862A8A0FEE /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
+		12157B1BDE982626085DF27F /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
+		17B14B08B629F7973E57A232 /* LiveActivityPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveActivityPlugin.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		3B41293B7B2A8C9E1DDC9A62 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		447D3CE38295871DC2161DDE /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		4F511EF3282623FE932427C9 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
+		51B1A8C22A8F4EBCC076DE2B /* TripLiveActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripLiveActivityWidget.swift; sourceTree = "<group>"; };
 		51D95E111E8E89220040F4C2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		5655A0D03717A83A089BD39F /* TripActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityAttributes.swift; sourceTree = "<group>"; };
+		57B33519C13DCE2E5C3ECA29 /* TripRankWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TripRankWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		62F2BFA04CE5AB9D779ED702 /* TripRankWidgetsBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripRankWidgetsBundle.swift; sourceTree = "<group>"; };
+		7303D3424BD2603C597ED33A /* ActivityKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ActivityKit.framework; path = System/Library/Frameworks/ActivityKit.framework; sourceTree = SDKROOT; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -75,9 +114,13 @@
 		A3B4C5D6E7F8901234567890 /* Profile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Profile.xcconfig; path = Flutter/Profile.xcconfig; sourceTree = "<group>"; };
 		AA039CCB6D166DB940C49BC9 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		AC39946071CB4CC18D1741FD /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		B72CB6F26B7FB5319367D007 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		DDC4A8F7BD6F443259FBF37C /* TripStreakHomeWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripStreakHomeWidget.swift; sourceTree = "<group>"; };
 		DEA8F6FF30817C4F00E7E710 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		F0DDBFFEBC18F18F8BAE7EF4 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		F700DE9BC2C77568CD21FA5D /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F85BE7D33814F35FFBE37E8B /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
+		F8992DC119ECFDA80A8EBF39 /* TripRankWidgets.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = TripRankWidgets.entitlements; sourceTree = "<group>"; };
 		F8A7E325401C3BC45D11A9C1 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -95,6 +138,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				4739A5C1132A61CEE3590534 /* Pods_Runner.framework in Frameworks */,
+				5EDF61FA91FFCDB4E9C8E655 /* ActivityKit.framework in Frameworks */,
+				422ACC7B514B8E72FE704D68 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B865493027EAEBEC6BEDA5AE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BDFBE339DAE090A73C112E62 /* Foundation.framework in Frameworks */,
+				B68554F25636B7BA7E791258 /* WidgetKit.framework in Frameworks */,
+				ED00F52EF3FCCA5E8D3E0B1C /* SwiftUI.framework in Frameworks */,
+				D8D95846446810FDF884C0C3 /* ActivityKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -106,6 +162,10 @@
 			children = (
 				AC39946071CB4CC18D1741FD /* Pods_Runner.framework */,
 				F700DE9BC2C77568CD21FA5D /* Pods_RunnerTests.framework */,
+				7303D3424BD2603C597ED33A /* ActivityKit.framework */,
+				12157B1BDE982626085DF27F /* WidgetKit.framework */,
+				E7DE5947FCEBF41AE4B59324 /* iOS */,
+				F0DDBFFEBC18F18F8BAE7EF4 /* SwiftUI.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -116,6 +176,19 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 			);
 			path = RunnerTests;
+			sourceTree = "<group>";
+		};
+		480DEECB31416030DAB9E77E /* TripRankWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				51B1A8C22A8F4EBCC076DE2B /* TripLiveActivityWidget.swift */,
+				DDC4A8F7BD6F443259FBF37C /* TripStreakHomeWidget.swift */,
+				62F2BFA04CE5AB9D779ED702 /* TripRankWidgetsBundle.swift */,
+				3B41293B7B2A8C9E1DDC9A62 /* Info.plist */,
+				F8992DC119ECFDA80A8EBF39 /* TripRankWidgets.entitlements */,
+			);
+			name = TripRankWidgets;
+			path = TripRankWidgets;
 			sourceTree = "<group>";
 		};
 		67AF9DEACB091350B7C71D4B /* Pods */ = {
@@ -152,6 +225,8 @@
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				67AF9DEACB091350B7C71D4B /* Pods */,
 				0670020B8C35CA705A9B838F /* Frameworks */,
+				E056FEF5CA961478914FE5DB /* Shared */,
+				480DEECB31416030DAB9E77E /* TripRankWidgets */,
 			);
 			sourceTree = "<group>";
 		};
@@ -160,6 +235,7 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				57B33519C13DCE2E5C3ECA29 /* TripRankWidgetsExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -182,13 +258,48 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				886E0C09697A3D490990DC30 /* GoogleService-Info.plist */,
 				8FCD8EAD0C162CCDC612A163 /* triprank_test_drive.gpx */,
+				17B14B08B629F7973E57A232 /* LiveActivityPlugin.swift */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		E056FEF5CA961478914FE5DB /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				5655A0D03717A83A089BD39F /* TripActivityAttributes.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		E7DE5947FCEBF41AE4B59324 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				B72CB6F26B7FB5319367D007 /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		26AD05FE462797BC4D363F0B /* TripRankWidgetsExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 33486F867EFCD31B038B7CCE /* Build configuration list for PBXNativeTarget "TripRankWidgetsExtension" */;
+			buildPhases = (
+				C9F5D844B0FAEEDA481B74CD /* Sources */,
+				B865493027EAEBEC6BEDA5AE /* Frameworks */,
+				02C84283585F478A5493D5CE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TripRankWidgetsExtension;
+			productName = TripRankWidgetsExtension;
+			productReference = 57B33519C13DCE2E5C3ECA29 /* TripRankWidgetsExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -218,6 +329,7 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				56FE6530BED3224600BF7282 /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				1359027C7CEFB09A2DB4D901 /* [CP] Embed Pods Frameworks */,
 				11609B0F12CE3A0E710F3457 /* [CP] Copy Pods Resources */,
@@ -225,6 +337,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				14B255385B0132494EC0FBC7 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
@@ -266,11 +379,19 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				26AD05FE462797BC4D363F0B /* TripRankWidgetsExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		02C84283585F478A5493D5CE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		331C807F294A63A400263BE5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -424,12 +545,31 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				A1B2C3012D8C000100000001 /* ActivityRecognitionPlugin.swift in Sources */,
 				A1B2C3032D8C000100000001 /* CarPlaySceneDelegate.swift in Sources */,
+				213EDCF33A2DFCEE023FDCA1 /* LiveActivityPlugin.swift in Sources */,
+				EC7CD0F4C6ACD5E1A0DC4912 /* TripActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C9F5D844B0FAEEDA481B74CD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0BFEB49FA580885C26E5FEC /* TripLiveActivityWidget.swift in Sources */,
+				78024EF3827707792DCE3FA8 /* TripStreakHomeWidget.swift in Sources */,
+				857582B019660DFA6D4740A9 /* TripRankWidgetsBundle.swift in Sources */,
+				34AA7BDDFBB941BEFE61B72B /* TripActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		14B255385B0132494EC0FBC7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = TripRankWidgetsExtension;
+			target = 26AD05FE462797BC4D363F0B /* TripRankWidgetsExtension */;
+			targetProxy = 924B27699FBE2C989BAFD1C1 /* PBXContainerItemProxy */;
+		};
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -457,6 +597,34 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		121AD5B1504ACCFACC4F5D11 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = TripRankWidgets/TripRankWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 72;
+				DEVELOPMENT_TEAM = BU4FM692S9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TripRankWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.7;
+				PRODUCT_BUNDLE_IDENTIFIER = com.trippulse.tripPulseAi.TripRankWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -529,6 +697,35 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Profile;
+		};
+		2EB509B3A94112DA45678836 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = TripRankWidgets/TripRankWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 72;
+				DEVELOPMENT_TEAM = BU4FM692S9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TripRankWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.7;
+				PRODUCT_BUNDLE_IDENTIFIER = com.trippulse.tripPulseAi.TripRankWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Profile;
 		};
@@ -743,6 +940,35 @@
 			};
 			name = Release;
 		};
+		EDA43C1BB32A2BFA9118D434 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = TripRankWidgets/TripRankWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 72;
+				DEVELOPMENT_TEAM = BU4FM692S9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TripRankWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.7;
+				PRODUCT_BUNDLE_IDENTIFIER = com.trippulse.tripPulseAi.TripRankWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -752,6 +978,16 @@
 				331C8088294A63A400263BE5 /* Debug */,
 				331C8089294A63A400263BE5 /* Release */,
 				331C808A294A63A400263BE5 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		33486F867EFCD31B038B7CCE /* Build configuration list for PBXNativeTarget "TripRankWidgetsExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EDA43C1BB32A2BFA9118D434 /* Release */,
+				121AD5B1504ACCFACC4F5D11 /* Debug */,
+				2EB509B3A94112DA45678836 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

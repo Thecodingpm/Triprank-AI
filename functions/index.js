@@ -4,12 +4,11 @@ const {getFirestore, Timestamp, FieldValue} = require('firebase-admin/firestore'
 const {getMessaging} = require('firebase-admin/messaging');
 const {onCall, onRequest, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
-const {getStorage} = require('firebase-admin/storage');
 const {onDocumentWritten, onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onMessagePublished} = require('firebase-functions/v2/pubsub');
 const {defineString, defineSecret} = require('firebase-functions/params');
 const {createHash} = require('node:crypto');
-const {number, validTrip, summarizeRoute, storeAccess,
+const {number, validTrip, storeAccess,
   creatorCode, isPaidEntitlementEvent, isRefundEvent, referralCommissionUsd,
   crossedPaidUserBonusThreshold, extractPlaySubscription, parsePlayRtdn} = require('./domain');
 initializeApp();
@@ -1101,39 +1100,28 @@ exports.verifyTrip = onDocumentWritten({...options, retry: true, document: 'user
       if (latest.updateTime?.isEqual(source.updateTime)) tx.delete(verified);
     });
   }
-  let file=getStorage().bucket('triprank-46696.firebasestorage.app').file(expected);
-  let metadata;
-  try { [metadata]=await file.getMetadata(); }
-  catch(e) {
-    if(e.code!==404) throw e;
-    file=getStorage().bucket('triprank-46696.appspot.com').file(expected);
-    [metadata]=await file.getMetadata();
-  }
-  if (Number(metadata.size)>5*1024*1024) {
-    return db.runTransaction(async(tx)=> {
-      const latest=await tx.get(source.ref);
-      if(latest.updateTime?.isEqual(source.updateTime)) tx.delete(verified);
-    });
-  }
-  const [buffer]=await file.download(); payload=buffer.toString('utf8');
-  let summary;
-  try { summary=summarizeRoute(payload); }
-  catch (_) {
-    return db.runTransaction(async (tx) => {
-      const latest=await tx.get(source.ref);
-      if (latest.updateTime?.isEqual(source.updateTime)) tx.delete(verified);
-    });
-  }
-  const fingerprint=hash(payload);
+  // Route bytes live in S3 now, signed for upload/download by a standalone
+  // AWS Lambda (not this Function — Firebase's free plan blocks Functions
+  // from reaching any non-Google host). So unlike the old Firebase Storage
+  // path, this can no longer independently re-derive stats from the raw
+  // route or fingerprint it against reuse — it trusts the client-submitted
+  // numbers directly. rebuildLeaderboard still runs every verified trip
+  // through validTrip() (sane physical bounds) before it can affect any
+  // ranking.
+  const summary = {
+    status: 'completed',
+    startTime: trip.startTime,
+    durationSeconds: trip.durationSeconds,
+    distanceMeters: trip.distanceMeters,
+    topSpeedKmh: trip.topSpeedKmh,
+    averageSpeedKmh: trip.averageSpeedKmh,
+    score: trip.score,
+  };
   await db.runTransaction(async (tx) => {
     const latest = await tx.get(source.ref);
     // Old trigger events cannot overwrite a newer edited/deleted trip.
     if (!latest.exists || !latest.updateTime.isEqual(source.updateTime)) return;
-    const routeRef=db.doc(`verified_route_ids/${uid}_${fingerprint}`);
-    const existing=await tx.get(routeRef);
-    if (existing.exists && existing.data().tripId !== tripId) { tx.delete(verified); return; }
-    tx.set(routeRef,{tripId});
-    tx.set(verified,{...summary,routeStoragePath:expected,routeHash:fingerprint});
+    tx.set(verified, {...summary, routeStoragePath: expected});
   });
 });
 

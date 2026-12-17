@@ -44,6 +44,8 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     private var eventSink: FlutterEventSink?
     private var pendingWakePayload: [String: Any]?
     private var isRunning = false
+    private var isRecordingActive = false
+    private var needsPendingWakeGeofence = false
 
     private override init() {
         super.init()
@@ -85,9 +87,12 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         case "stopActivityRecognition":
             handleStop(result: result)
         case "plantWakeGeofence":
+            isRecordingActive = false
             plantWakeGeofence()
             result(nil)
         case "clearWakeGeofence":
+            isRecordingActive = true
+            needsPendingWakeGeofence = false
             clearWakeGeofences()
             result(nil)
         default:
@@ -141,12 +146,14 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     }
 
     private func handleStop(result: @escaping FlutterResult) {
-        guard isRunning else {
-            result(nil)
-            return
+        if isRunning {
+            activityManager.stopActivityUpdates()
+            isRunning = false
         }
-        activityManager.stopActivityUpdates()
-        isRunning = false
+        isRecordingActive = false
+        needsPendingWakeGeofence = false
+        clearWakeGeofences()
+        locationManager.stopMonitoringSignificantLocationChanges()
         print("[NativeActivity] CMMotionActivityManager stopped")
         result(nil)
     }
@@ -220,32 +227,55 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     /// a location/geofence event (`UIApplication.LaunchOptionsKey.location`).
     public func handleBackgroundLocationLaunch() {
         print("[NativeActivity] Cold launch via iOS background location wake")
+        isRecordingActive = false
+        if locationManager.authorizationStatus == .authorizedAlways {
+            locationManager.startMonitoringSignificantLocationChanges()
+        }
         startActivityUpdatesIfNeeded()
         emitOrQueueWakeEvent()
     }
 
     public func plantWakeGeofence() {
+        isRecordingActive = false
         let status = locationManager.authorizationStatus
         guard status == .authorizedAlways else { return }
 
         locationManager.startMonitoringSignificantLocationChanges()
 
-        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self),
-              let current = locationManager.location else {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else {
             return
         }
 
+        if let current = locationManager.location {
+            plantWakeGeofence(at: current)
+        } else {
+            // Cold launch / fresh CLLocationManager may have nil cached location;
+            // request a one-shot fix and plant as soon as didUpdateLocations fires.
+            needsPendingWakeGeofence = true
+            locationManager.requestLocation()
+            print("[NativeActivity] No cached location yet — requested fix to arm 150m wake geofence")
+        }
+    }
+
+    private func plantWakeGeofence(at location: CLLocation) {
         clearWakeGeofences()
+        needsPendingWakeGeofence = false
 
         let wakeRegion = CLCircularRegion(
-            center: current.coordinate,
+            center: location.coordinate,
             radius: ActivityRecognitionPlugin.wakeGeofenceRadius,
             identifier: ActivityRecognitionPlugin.wakeGeofenceId
         )
         wakeRegion.notifyOnExit = true
         wakeRegion.notifyOnEntry = false
         locationManager.startMonitoring(for: wakeRegion)
-        print("[NativeActivity] Planted 150m wake geofence at \(current.coordinate)")
+        print("[NativeActivity] Planted 150m wake geofence at \(location.coordinate)")
+    }
+
+    private func hasWakeGeofenceMonitored() -> Bool {
+        return locationManager.monitoredRegions.contains {
+            $0.identifier == ActivityRecognitionPlugin.wakeGeofenceId
+        }
     }
 
     public func clearWakeGeofences() {
@@ -281,6 +311,7 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         if region.identifier == ActivityRecognitionPlugin.wakeGeofenceId {
             print("[NativeActivity] Exited wake geofence — waking drive detection")
+            needsPendingWakeGeofence = false
             clearWakeGeofences()
             startActivityUpdatesIfNeeded()
             emitOrQueueWakeEvent()
@@ -288,9 +319,28 @@ public class ActivityRecognitionPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     }
 
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        // Significant location change wake-up: re-arm activity updates if needed
+        // Significant location change wake-up or one-shot requestLocation() response
         if !isRunning {
             startActivityUpdatesIfNeeded()
+        }
+        if !isRecordingActive,
+           manager.authorizationStatus == .authorizedAlways,
+           (needsPendingWakeGeofence || !hasWakeGeofenceMonitored()),
+           let latest = locations.last {
+            plantWakeGeofence(at: latest)
+        }
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        print("[NativeActivity] CLLocationManager error: \(error.localizedDescription)")
+    }
+
+    public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if isRunning,
+           !isRecordingActive,
+           manager.authorizationStatus == .authorizedAlways,
+           !hasWakeGeofenceMonitored() {
+            plantWakeGeofence()
         }
     }
 }

@@ -9,10 +9,13 @@ import 'package:trip_pulse_ai/core/replay/trip_replay_engine.dart';
 import 'package:trip_pulse_ai/core/units/unit_provider.dart';
 import 'package:trip_pulse_ai/core/vehicle/models/vehicle.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
+import 'package:trip_pulse_ai/features/trips/domain/trip_speed_distribution.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/services/mapbox_static_map_service.dart';
 import 'package:trip_pulse_ai/features/trips/presentation/services/trip_share_service.dart';
 import 'package:trip_pulse_ai/features/trips/presentation/trip_recap_screen.dart';
 import 'package:trip_pulse_ai/features/trips/presentation/trip_replay_screen.dart';
 import 'package:trip_pulse_ai/features/trips/presentation/widgets/trip_share_card.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/trip_share_sheet.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -203,8 +206,10 @@ void main() {
 
       expect(find.text('DRIVER INDEX'), findsNothing);
       expect(find.text('GRADE A'), findsNothing);
-      expect(find.text('MIN SPEED'), findsOneWidget);
+      expect(find.text('VEHICLE'), findsOneWidget);
+      expect(find.text('ROLE'), findsOneWidget);
       expect(find.text('MAX SPEED'), findsOneWidget);
+      expect(find.text('SPEED DISTRIBUTION'), findsOneWidget);
     });
 
     testWidgets('TEST E: recap stays focused on trip facts', (tester) async {
@@ -266,8 +271,8 @@ void main() {
       // Stats still visible immediately
       expect(find.text('DISTANCE'), findsOneWidget);
       expect(find.text('DURATION'), findsOneWidget);
-      expect(find.text('MIN SPEED'), findsOneWidget);
       expect(find.text('MAX SPEED'), findsOneWidget);
+      expect(find.text('SPEED DISTRIBUTION'), findsOneWidget);
       expect(find.text('Route was not recorded'), findsOneWidget);
     });
 
@@ -297,7 +302,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Trip summary'), findsOneWidget);
-      expect(find.text('Drive complete'), findsOneWidget);
+      expect(find.text('DISTANCE'), findsOneWidget);
+      expect(find.text('SPEED DISTRIBUTION'), findsOneWidget);
       expect(find.text('DRIVER INDEX'), findsNothing);
     });
   });
@@ -430,6 +436,38 @@ void main() {
       expect(frame.latitude, equals(0.0));
       engine.dispose();
     });
+
+    test(
+      'replay uses GPS timestamp span so pointer does not freeze before progress 1.0',
+      () {
+        // 10 points spanning 90s while Trip.duration is 6 minutes (e.g. trailing
+        // stationary grace period after the last recorded GPS point).
+        final trip = createTestTrip(
+          routePointsCount: 10,
+          duration: const Duration(minutes: 6),
+        );
+        final engine = TripReplayEngine(trip);
+
+        expect(engine.totalDuration, equals(const Duration(seconds: 90)));
+
+        // At halfway (0.5) the car should actually be near the midpoint of the
+        // route rather than already frozen at the final GPS coordinate.
+        final midFrame = engine.frameAt(0.5);
+        expect(midFrame.latitude, lessThan(trip.route.last.latitude));
+        expect(midFrame.latitude, greaterThan(trip.route.first.latitude));
+
+        // Near the end (0.95) the car should still be advancing along the final
+        // segment and reach route.last cleanly at progress 1.0.
+        final nearEndFrame = engine.frameAt(0.95);
+        expect(nearEndFrame.latitude, lessThan(trip.route.last.latitude));
+
+        final endFrame = engine.frameAt(1.0);
+        expect(endFrame.latitude, equals(trip.route.last.latitude));
+        expect(endFrame.longitude, equals(trip.route.last.longitude));
+        expect(endFrame.progress, equals(1.0));
+        engine.dispose();
+      },
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -448,6 +486,7 @@ void main() {
           home: Scaffold(
             body: TripShareCard(
               trip: trip,
+              displayName: 'Alex',
               vehicle: const Vehicle(
                 make: 'Porsche',
                 model: '911',
@@ -460,13 +499,70 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('TRIPRANK'), findsOneWidget);
+      expect(find.text('TripRank'), findsWidgets);
+      expect(find.text('TRIPRANK'), findsNothing);
+      expect(find.text('Alex'), findsOneWidget);
       expect(find.text('DRIVER INDEX'), findsNothing);
       expect(find.text('GRADE A'), findsNothing);
       expect(find.text('24.5'), findsOneWidget);
-      expect(find.text('MIN SPEED'), findsOneWidget);
+      expect(find.text('VEHICLE'), findsOneWidget);
+      expect(find.text('ROLE'), findsOneWidget);
+      expect(find.text('Driver'), findsOneWidget);
       expect(find.text('MAX SPEED'), findsOneWidget);
+      expect(find.text('SPEED DISTRIBUTION'), findsOneWidget);
       expect(find.text('2024 Porsche 911'), findsOneWidget);
+    });
+
+    test('speed distribution buckets sum to 100 and map camera fits route', () {
+      final t0 = DateTime(2026, 10, 3, 11, 0);
+      final pts = <GpsPoint>[
+        GpsPoint(
+          latitude: 37.770,
+          longitude: -122.420,
+          altitude: 0,
+          speed: 10.0, // 36 km/h -> <50
+          heading: 0,
+          accuracy: 5,
+          timestamp: t0,
+        ),
+        GpsPoint(
+          latitude: 37.775,
+          longitude: -122.415,
+          altitude: 0,
+          speed: 10.0, // 36 km/h -> <50 (5s)
+          heading: 0,
+          accuracy: 5,
+          timestamp: t0.add(const Duration(seconds: 5)),
+        ),
+        GpsPoint(
+          latitude: 37.785,
+          longitude: -122.405,
+          altitude: 0,
+          speed: 45.0, // avg 99 km/h -> 80-110 (5s)
+          heading: 0,
+          accuracy: 5,
+          timestamp: t0.add(const Duration(seconds: 10)),
+        ),
+      ];
+      final summary = TripSpeedDistribution.compute(pts, UnitSystem.metric);
+      expect(summary.hasData, isTrue);
+      expect(
+        summary.buckets.fold<int>(0, (acc, b) => acc + b.percent),
+        equals(100),
+      );
+      expect(summary.buckets[0].percent, greaterThan(0));
+      expect(summary.buckets[2].percent, greaterThan(0));
+
+      final camera = StaticMapCamera.fitRoute(route: pts);
+      expect(camera.zoom, inInclusiveRange(2.0, 15.6));
+      final projectedStart = camera.project(
+        pts.first.latitude,
+        pts.first.longitude,
+        viewportWidth: 1080,
+        viewportHeight: 1920,
+        baseTileSize: 1024,
+      );
+      expect(projectedStart.dy, lessThan(1020));
     });
 
     testWidgets('TEST R: route-hidden mode hides route', (tester) async {
@@ -485,6 +581,27 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'TEST R2: TripShareSheet removes route/privacy toggle clutter',
+      (tester) async {
+        final trip = createTestTrip();
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(body: TripShareSheet(trip: trip)),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('SHARE STORY CARD'), findsOneWidget);
+        expect(find.text('SHARE STORY'), findsOneWidget);
+        expect(find.text('SHOW ROUTE'), findsNothing);
+        expect(find.text('PRIVACY CROPPING'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('TEST S: share card generation returns valid image bytes', (
       tester,
@@ -591,7 +708,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('TRIPRANK'), findsOneWidget);
+      expect(find.text('TripRank'), findsWidgets);
       expect(find.text('ROUTE PROTECTED'), findsOneWidget);
       expect(find.text('DRIVER INDEX'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -663,6 +780,79 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'Recap removes duplicate top Share/Replay buttons and keeps single bottom actions',
+      (tester) async {
+        tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+        tester.view.devicePixelRatio = 3.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final trip = createTestTrip();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: TripRecapScreen(tripId: trip.id, initialTrip: trip),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Share story card'), findsOneWidget);
+        expect(find.text('Share'), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(find.text('Replay'), findsOneWidget);
+      },
+    );
+  });
+
+  group('TripSpeedDistribution & Route Speed Coloring', () {
+    GpsPoint pt(double lat, DateTime ts, {double speedKmh = 0.0}) => GpsPoint(
+      latitude: lat,
+      longitude: -122.4194,
+      altitude: 0.0,
+      speed: speedKmh / 3.6,
+      heading: 0.0,
+      accuracy: 5.0,
+      timestamp: ts,
+    );
+
+    test('segmentSpeedKmh uses Haversine/dt fallback when GPS speed is zero', () {
+      final t0 = DateTime(2026, 10, 3, 9, 30, 0);
+      // ~0.001 degrees latitude is ~111.19 meters; over 4 seconds = ~27.8 m/s = ~100 km/h
+      final a = pt(37.7749, t0);
+      final b = pt(37.7759, t0.add(const Duration(seconds: 4)));
+
+      final kmh = TripSpeedDistribution.segmentSpeedKmh(a, b);
+      expect(kmh, inInclusiveRange(95.0, 105.0));
+
+      final dist = TripSpeedDistribution.compute([a, b], UnitSystem.metric);
+      expect(dist.buckets[2].percent, 100); // 80-110 km/h bucket
+      expect(
+        TripSpeedDistribution.colorForSpeedKmh(kmh),
+        TripSpeedDistribution.yellowCruise,
+      );
+    });
+
+    test('routeColorsForSpeed matches 5 speed brackets in km/h', () {
+      final t0 = DateTime(2026, 10, 3, 9, 30, 0);
+      final route = [
+        pt(37.7749, t0, speedKmh: 20),
+        pt(37.7750, t0.add(const Duration(seconds: 5)), speedKmh: 25),
+        pt(37.7760, t0.add(const Duration(seconds: 10)), speedKmh: 95),
+        pt(37.7775, t0.add(const Duration(seconds: 15)), speedKmh: 98),
+        pt(37.7795, t0.add(const Duration(seconds: 20)), speedKmh: 135),
+        pt(37.7815, t0.add(const Duration(seconds: 25)), speedKmh: 140),
+      ];
+
+      final colors = TripSpeedDistribution.routeColorsForSpeed(route);
+      expect(colors.length, route.length);
+      expect(colors.first, TripSpeedDistribution.tealSlow);
+      expect(colors[3], TripSpeedDistribution.yellowCruise);
+      expect(colors.last, TripSpeedDistribution.orangeFast);
     });
   });
 }

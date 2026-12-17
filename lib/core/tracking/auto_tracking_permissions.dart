@@ -102,7 +102,23 @@ Future<bool> requestAutomaticTripTrackingPermissions(
     return true;
   }
 
-  await Permission.activityRecognition.request();
+  var activity = await Permission.activityRecognition.status;
+  if (!activity.isGranted) {
+    activity = await Permission.activityRecognition.request();
+  }
+  if (!activity.isGranted) {
+    if (!context.mounted) return false;
+    final openSettings = await _permissionSettingsDialog(
+      context,
+      title: 'Allow Physical Activity',
+      message:
+          'TripRank uses physical activity recognition to tell driving apart from walking in the background. Enable Physical Activity in Settings to use automatic trips.',
+    );
+    if (openSettings) await openAppSettings();
+    if (!(await Permission.activityRecognition.status).isGranted) {
+      return false;
+    }
+  }
 
   var background = await Permission.locationAlways.status;
   if (!background.isGranted) {
@@ -207,4 +223,27 @@ Future<bool> hasAutomaticTripTrackingPermissions() async {
   }
   final motion = await Permission.sensors.status;
   return motion.isGranted;
+}
+
+/// Returns human-readable missing permissions for background auto-detection
+/// so Settings can clearly show whether background/closed detection is ready.
+Future<List<String>> missingAutomaticTripPermissions() async {
+  final missing = <String>[];
+  final background = await Permission.locationAlways.status;
+  if (!background.isGranted) {
+    missing.add(Platform.isAndroid ? 'Allow all the time' : 'Always Location');
+  }
+  if (Platform.isAndroid) {
+    if (!(await Permission.activityRecognition.status).isGranted) {
+      missing.add('Physical Activity');
+    }
+  } else {
+    if (!(await Permission.sensors.status).isGranted) {
+      missing.add('Motion & Fitness');
+    }
+  }
+  if (!(await Permission.notification.status).isGranted) {
+    missing.add('Notifications');
+  }
+  return missing;
 }

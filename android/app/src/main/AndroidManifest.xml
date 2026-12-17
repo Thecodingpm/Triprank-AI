@@ -103,6 +103,27 @@
                 <action android:name="com.trippulse.triprank.ACTIVITY_RECOGNITION_RESULT" />
             </intent-filter>
         </receiver>
+
+        <!-- Low-power 150m wake geofence receiver -->
+        <receiver
+            android:name="com.trippulse.triprank.WakeGeofenceReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.trippulse.triprank.WAKE_GEOFENCE_TRANSITION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Re-arm Activity Recognition & wake geofence after device reboot -->
+        <receiver
+            android:name="com.trippulse.triprank.AutoDriveBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

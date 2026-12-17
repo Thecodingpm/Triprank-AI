@@ -7,6 +7,13 @@ import 'package:trip_pulse_ai/core/gps/models/gps_point.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trips/data/cloud_trip_metadata_dto.dart';
 import 'package:trip_pulse_ai/features/trips/data/route_codec.dart';
+import 'package:trip_pulse_ai/features/trips/data/s3_cloud_trip_storage_adapter.dart';
+
+/// Route bytes currently live in S3 (Firebase Storage's free quota is
+/// exhausted). Trip metadata stays on Firestore either way. Flip this back
+/// to false once Firebase Storage is viable again — no other code needs to
+/// change.
+const bool routeStorageOnS3 = true;
 
 /// Result status for trip cloud synchronization.
 enum CloudSyncResultStatus {
@@ -220,10 +227,17 @@ class CloudTripSyncService {
     String? Function()? currentUserIdProvider,
   }) : _adapter =
            adapter ??
-           FirebaseCloudTripStorageAdapter(
-             firestore: firestore,
-             storage: storage,
-           ),
+           (routeStorageOnS3
+               ? S3CloudTripStorageAdapter(
+                   metadataDelegate: FirebaseCloudTripStorageAdapter(
+                     firestore: firestore,
+                     storage: storage,
+                   ),
+                 )
+               : FirebaseCloudTripStorageAdapter(
+                   firestore: firestore,
+                   storage: storage,
+                 )),
        _currentUserIdProvider =
            currentUserIdProvider ??
            (() => (auth ?? FirebaseAuth.instance).currentUser?.uid);

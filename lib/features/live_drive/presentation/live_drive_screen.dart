@@ -2,7 +2,6 @@ import 'package:trip_pulse_ai/features/driver_score/viewmodel/driver_score_viewm
 import 'package:trip_pulse_ai/features/trip_history/viewmodel/trip_history_viewmodel.dart';
 import 'package:trip_pulse_ai/ui/dashboard/dashboard_overview.dart';
 import 'dart:async';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +25,7 @@ import 'package:trip_pulse_ai/features/maps/presentation/trip_map_view.dart';
 import 'package:trip_pulse_ai/features/speedometer/viewmodel/speedometer_viewmodel.dart';
 import 'package:trip_pulse_ai/features/trip_recording/models/trip.dart';
 import 'package:trip_pulse_ai/features/trip_recording/viewmodel/trip_recording_viewmodel.dart';
+import 'package:trip_pulse_ai/features/trips/domain/trip_speed_distribution.dart';
 import 'package:trip_pulse_ai/features/drive_together/data/drive_together_repository.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_models.dart';
 import 'package:trip_pulse_ai/features/drive_together/domain/drive_together_progress.dart';
@@ -44,6 +44,7 @@ import 'components/end_drive_control.dart';
 import 'components/live_map_controls.dart';
 import 'components/trip_complete_preview.dart';
 import 'components/trip_telemetry_bar.dart';
+import 'package:trip_pulse_ai/features/trips/presentation/widgets/trip_share_sheet.dart';
 
 /// Temporary raw-GPS diagnostic overlay for testing a live simulated/spoofed
 /// drive against a release build with no console access. Never on unless
@@ -103,7 +104,9 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // tilted driving map and squashes into an oval.
   Uint8List? _selfMarkerImage;
   String? _selfVehicleModelAssetPath;
+  String? _loadedSelfCarId;
   bool _selfMarkerRotates = true;
+  bool _hasCrossed3dSpeedInTrip = false;
   // Map lighting the current pointer image was drawn for; the default
   // pointer has a darker variant for the light daytime map.
   bool? _selfMarkerForLight;
@@ -116,6 +119,33 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   // requested for, so a pin only re-rasterizes when what it shows changes.
   final Map<String, Uint8List> _participantPinImages = {};
   final Map<String, String> _participantPinKeys = {};
+  final Map<String, CarMarkerOption> _participantCarOptions = {};
+  final Set<String> _participantCarLookupsInFlight = {};
+  final Map<String, Uint8List> _participantCarPngBytes = {};
+
+  void _ensureParticipantCarResolved(String? carMarkerId) {
+    if (carMarkerId == null || carMarkerId.isEmpty) return;
+    if (_participantCarOptions.containsKey(carMarkerId) ||
+        _participantCarLookupsInFlight.contains(carMarkerId)) {
+      return;
+    }
+    _participantCarLookupsInFlight.add(carMarkerId);
+    CarMarkerCatalog.optionForId(carMarkerId)
+        .then((option) async {
+          _participantCarOptions[carMarkerId] = option;
+          if (!option.isDefault &&
+              !option.has3dModel &&
+              option.assetPath != null &&
+              !_participantCarPngBytes.containsKey(option.assetPath!)) {
+            final bytes = await MapPuckImageGenerator.loadCarMarkerBytes(
+              option.assetPath!,
+            );
+            _participantCarPngBytes[option.assetPath!] = bytes;
+          }
+          if (mounted) setState(() {});
+        })
+        .whenComplete(() => _participantCarLookupsInFlight.remove(carMarkerId));
+  }
 
   void _ensureParticipantPinImage(
     String uid, {
@@ -152,25 +182,25 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
   Future<void> _loadSelfMarkerImage({required bool forLightMap}) async {
     Uint8List bytes;
     String? modelAssetPath;
+    String loadedCarId = CarMarkerOption.defaultOption.id;
     var rotates = true;
     try {
       final selectedCar = await CarMarkerCatalog.getSelected();
+      loadedCarId = selectedCar.id;
       modelAssetPath = selectedCar.modelAssetPath;
-      if (!selectedCar.isDefault) {
-        final rawBytes = (await rootBundle.load(
+      if (!selectedCar.isDefault && !selectedCar.has3dModel) {
+        bytes = await MapPuckImageGenerator.loadCarMarkerBytes(
           selectedCar.assetPath!,
-        )).buffer.asUint8List();
-        bytes = await _normalizeMarkerImageBytes(rawBytes);
+        );
       } else {
         final prefs = await SharedPreferences.getInstance();
         final pinType = prefs.getString('user_map_pin_type');
         if (pinType == null ||
             pinType == 'minimal_puck' ||
             pinType == 'default') {
-          bytes =
-              await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
-                forLightMap: forLightMap,
-              );
+          bytes = await MapPuckImageGenerator.generateMinimalCompositePuckBytes(
+            forLightMap: forLightMap,
+          );
         } else {
           bytes = await MapPuckImageGenerator.generatePuckBytes({
             'pinType': pinType,
@@ -190,39 +220,10 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       setState(() {
         _selfMarkerImage = bytes;
         _selfVehicleModelAssetPath = modelAssetPath;
+        _loadedSelfCarId = loadedCarId;
         _selfMarkerRotates = rotates;
       });
     }
-  }
-
-  /// Normalizes 2D custom car PNG markers down to ~96px on their longest edge so
-  /// they match the built-in puck footprint instead of rendering huge at 1:1.
-  static Future<Uint8List> _normalizeMarkerImageBytes(
-    Uint8List rawBytes, {
-    int maxDimension = 96,
-  }) async {
-    final probe = await ui.instantiateImageCodec(rawBytes);
-    final frame = await probe.getNextFrame();
-    final w = frame.image.width;
-    final h = frame.image.height;
-    frame.image.dispose();
-    probe.dispose();
-    if (w <= maxDimension && h <= maxDimension) return rawBytes;
-
-    final targetW = w >= h ? maxDimension : null;
-    final targetH = h > w ? maxDimension : null;
-    final scaledCodec = await ui.instantiateImageCodec(
-      rawBytes,
-      targetWidth: targetW,
-      targetHeight: targetH,
-    );
-    final scaledFrame = await scaledCodec.getNextFrame();
-    final byteData = await scaledFrame.image.toByteData(
-      format: ui.ImageByteFormat.png,
-    );
-    scaledFrame.image.dispose();
-    scaledCodec.dispose();
-    return byteData?.buffer.asUint8List() ?? rawBytes;
   }
 
   @override
@@ -327,16 +328,16 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       speedKmh: speedometer.currentSpeedKmh,
     );
 
-    // Developer Location already correctly overrides what friends see of you
-    // (it feeds socialLocationProvider -> presence broadcast). But Mapbox's
-    // native puck below queries the OS's real GPS directly — our app state
-    // can't touch it — so your own on-screen marker still showed your real
-    // position. Override it here, display-only: real GPS keeps driving the
-    // actual recorded trip (route/speed/distance), only the rendered pin
-    // follows the mock while testing.
+    // Override vehicleState with static Developer Location only when idle or on
+    // real GPS checks; never pin it over an active simulated road drive, or the
+    // car pointer stays frozen at the mock spot instead of driving the route.
+    final isDeveloperSimulation =
+        recording.currentTrip?.startSource == 'developer_simulation';
     final mockLocation = ref.watch(developerMockLocationProvider);
     final useMockLocation =
-        developerLocationToolsAvailable() && mockLocation.enabled;
+        !isDeveloperSimulation &&
+        developerLocationToolsAvailable() &&
+        mockLocation.enabled;
     final vehicleState = useMockLocation
         ? MapVehicleState(
             position: MapCoordinate(
@@ -356,6 +357,18 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                   speedKmh: speedometer.currentSpeedKmh,
                 )
               : null);
+    final simulationRouteCoords = isDeveloperSimulation
+        ? [
+            for (final point in recording.routePoints)
+              MapCoordinate(point.latitude, point.longitude),
+          ]
+        : const <MapCoordinate>[];
+    final simulationRouteColors = isDeveloperSimulation
+        ? TripSpeedDistribution.routeColorsForSpeed(
+            recording.routePoints,
+            unitSystem: unit.system,
+          )
+        : null;
 
     final mediaQuery = MediaQuery.of(context);
     final screenHeight = mediaQuery.size.height;
@@ -434,6 +447,9 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     }
     final participantNames = {for (final f in friends) f.uid: f.displayName};
     final participantAvatarIds = {for (final f in friends) f.uid: f.avatarId};
+    final participantCarMarkerIds = {
+      for (final f in friends) f.uid: f.carMarkerId,
+    };
     final groupPresence = isGroupDrive
         ? filterDriveTogetherPresence(
             presence: allPresence,
@@ -484,6 +500,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
     // round trip, which can't keep up with the tilted follow camera and made
     // friend pins lag and jump.
     final participantMarkers = <NativeMapMarker>[];
+    final extra3dVehicles = <Extra3dVehicleMarker>[];
     if (isGroupDrive) {
       final destination = activeGroup.session.destination;
       if (destination != null) {
@@ -505,6 +522,39 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       for (final p in groupPresence) {
         final participant = participantsByUid[p.uid];
         if (participant != null) {
+          final friendCarId = participantCarMarkerIds[p.uid];
+          _ensureParticipantCarResolved(friendCarId);
+          final friendCar = friendCarId == null
+              ? null
+              : _participantCarOptions[friendCarId];
+          final coord = MapCoordinate(p.latitude, p.longitude);
+          if (friendCar != null &&
+              friendCar.modelAssetPath != null &&
+              p.speedKmh >= 4.0) {
+            extra3dVehicles.add(
+              Extra3dVehicleMarker(
+                id: p.uid,
+                coordinate: coord,
+                bearing: p.heading,
+                modelAssetPath: friendCar.modelAssetPath!,
+              ),
+            );
+          } else if (friendCar != null &&
+              !friendCar.isDefault &&
+              friendCar.assetPath != null) {
+            final carPng = _participantCarPngBytes[friendCar.assetPath!];
+            if (carPng != null) {
+              participantMarkers.add(
+                NativeMapMarker(
+                  id: 'dt_car_${p.uid}',
+                  coordinate: coord,
+                  image: carPng,
+                  rotationDeg: p.heading,
+                ),
+              );
+            }
+          }
+
           final freshness = evaluatePresenceFreshness(
             p.updatedAt,
             DateTime.now(),
@@ -525,7 +575,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
           participantMarkers.add(
             NativeMapMarker(
               id: 'dt_participant_${p.uid}',
-              coordinate: MapCoordinate(p.latitude, p.longitude),
+              coordinate: coord,
               image: pinImage,
               onTap: () {
                 if (_mapController != null) {
@@ -610,15 +660,40 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
       }
     }
 
+    final effectiveSpeedKmh = useMockLocation
+        ? 0.0
+        : speedometer.currentSpeedKmh;
+    if (!isRecording) {
+      _hasCrossed3dSpeedInTrip = false;
+    } else if (effectiveSpeedKmh >= 4.0) {
+      _hasCrossed3dSpeedInTrip = true;
+    }
+
     final selectedCar = ref.watch(selectedCarMarkerProvider).asData?.value;
+    final rawVehicleModelAssetPath = selectedCar != null
+        ? selectedCar.modelAssetPath
+        : _selfVehicleModelAssetPath;
+    // Only render the 3D .glb car once actively driving outdoors (>= 4 km/h);
+    // while stationary/indoors, keep the flat 2D puck so 3D buildings don't
+    // clip through a parked vehicle mesh.
     final vehicleModelAssetPath =
-        selectedCar?.modelAssetPath ?? _selfVehicleModelAssetPath;
+        (rawVehicleModelAssetPath != null &&
+            isRecording &&
+            _hasCrossed3dSpeedInTrip)
+        ? rawVehicleModelAssetPath
+        : null;
 
     final mapLook = _LiveMapLook.forTime(DateTime.now());
-    if (_selfMarkerForLight != mapLook.isLight) {
+    final selectedCarChanged =
+        selectedCar != null && _loadedSelfCarId != selectedCar.id;
+    if (_selfMarkerForLight != mapLook.isLight || selectedCarChanged) {
       final targetLight = mapLook.isLight;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _selfMarkerForLight == targetLight) return;
+        if (!mounted) return;
+        if (_selfMarkerForLight == targetLight &&
+            _loadedSelfCarId == selectedCar?.id) {
+          return;
+        }
         _selfMarkerForLight = targetLight;
         _loadSelfMarkerImage(forLightMap: targetLight);
       });
@@ -655,11 +730,12 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     styleUri: _LiveMapLook.styleUri,
                     theme: mapLook.theme,
                     showStartEndMarkers: false,
-                    // No trailing route line while actively driving — a
-                    // glance at the phone mid-drive should show the car's
-                    // position and speed, not a drawn trail. The full
-                    // speed-colored route belongs to the post-trip replay.
-                    route: const [],
+                    // During an active real drive we keep the map uncluttered;
+                    // during a developer simulation we draw the live road trail
+                    // behind the moving car so movement and speed colors are
+                    // immediately verifiable on the map.
+                    route: simulationRouteCoords,
+                    routePointColors: simulationRouteColors,
                     vehicleState: vehicleState,
                     smoothVehicleMotion: true,
                     // The pointer turns with (device heading - camera
@@ -672,6 +748,7 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                         ? _selfMarkerRotation
                         : null,
                     vehicleModelAssetPath: vehicleModelAssetPath,
+                    extra3dVehicles: extra3dVehicles,
                     viewportPadding: dynamicViewportPadding,
                     customMarkers: customMarkers,
                     nativeMarkers: participantMarkers,
@@ -1002,6 +1079,11 @@ class _LiveDriveScreenState extends ConsumerState<LiveDriveScreen>
                     final trip = _recentlyCompletedTrip!;
                     setState(() => _recentlyCompletedTrip = null);
                     context.push('/trip-recap/${trip.id}', extra: trip);
+                  },
+                  onShare: () {
+                    final trip = _recentlyCompletedTrip!;
+                    setState(() => _recentlyCompletedTrip = null);
+                    TripShareSheet.show(context, trip: trip);
                   },
                   onDismiss: () {
                     setState(() => _recentlyCompletedTrip = null);

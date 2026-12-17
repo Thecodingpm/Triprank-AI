@@ -11,13 +11,17 @@ class TripShareService {
   /// Captures image bytes directly from a [RepaintBoundary].
   static Future<Uint8List?> captureImageBytes({
     required GlobalKey repaintKey,
-    double pixelRatio = 2.0,
+    double pixelRatio = 1.0,
   }) async {
     try {
-      final boundary =
-          repaintKey.currentContext?.findRenderObject()
-              as RenderRepaintBoundary?;
+      final context = repaintKey.currentContext;
+      if (context == null) return null;
+      final boundary = context.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) return null;
+
+      if (boundary.debugNeedsPaint) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
 
       final image = await boundary.toImage(pixelRatio: pixelRatio);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -30,12 +34,34 @@ class TripShareService {
     }
   }
 
+  /// Resolves a valid non-zero [Rect] anchor for iOS/iPadOS UIActivityViewController.
+  static Rect? resolveShareOrigin(BuildContext? context) {
+    if (context == null) return const Rect.fromLTWH(0, 0, 1, 1);
+    final renderObject = context.findRenderObject();
+    if (renderObject is RenderBox &&
+        renderObject.hasSize &&
+        renderObject.size.width > 0 &&
+        renderObject.size.height > 0) {
+      return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
+    final size = MediaQuery.maybeSizeOf(context);
+    if (size != null && size.width > 0 && size.height > 0) {
+      return Rect.fromCenter(
+        center: Offset(size.width / 2, size.height * 0.85),
+        width: 24,
+        height: 24,
+      );
+    }
+    return const Rect.fromLTWH(0, 0, 1, 1);
+  }
+
   /// Captures the boundary, saves to a temporary PNG file, cleans up stale exports,
   /// and opens the OS native share sheet.
   static Future<bool> captureAndShare({
     required GlobalKey repaintKey,
     required String shareText,
-    double pixelRatio = 2.0,
+    double pixelRatio = 1.0,
+    Rect? sharePositionOrigin,
   }) async {
     final bytes = await captureImageBytes(
       repaintKey: repaintKey,
@@ -50,11 +76,14 @@ class TripShareService {
       final file = File(
         '${tempDir.path}/triprank_share_${DateTime.now().millisecondsSinceEpoch}.png',
       );
-      await file.writeAsBytes(bytes);
+      await file.writeAsBytes(bytes, flush: true);
 
-      final result = await Share.shareXFiles([
-        XFile(file.path),
-      ], text: shareText);
+      final result = await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'image/png')],
+        text: shareText,
+        sharePositionOrigin:
+            sharePositionOrigin ?? const Rect.fromLTWH(0, 0, 1, 1),
+      );
 
       return result.status == ShareResultStatus.success ||
           result.status == ShareResultStatus.dismissed;

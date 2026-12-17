@@ -20,6 +20,9 @@ import 'package:trip_pulse_ai/ui/dashboard/first_drive_hero.dart';
 // Pure black, precise typography, thin arcs, seamless active drive transition
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Hard cold-start paywall is active in production/release builds.
+const _kDevDisableHardPaywall = false;
+
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
@@ -40,7 +43,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       // Hard paywall: re-shown on every cold start until the user actually
       // subscribes/starts a trial — a flag can't mark this "already offered"
       // since dying mid-offer (no purchase made) must not grant free access.
-      if (!isPro && mounted) {
+      if (!_kDevDisableHardPaywall && !isPro && mounted) {
         context.push(AppRoutes.premium, extra: {'fromOnboarding': true});
       }
     });

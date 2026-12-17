@@ -47,6 +47,9 @@ class TripMapView extends StatefulWidget {
   /// Optional 3D `.glb` Flutter asset path rendered via Mapbox's ModelLayer
   /// instead of a 2D marker when Mapbox is active.
   final String? vehicleModelAssetPath;
+
+  /// Optional extra 3D `.glb` vehicles (e.g. friends / convoy participants).
+  final List<Extra3dVehicleMarker> extra3dVehicles;
   final MapVehicleState? vehicleState;
   final MapCameraMode cameraMode;
   final TripMapTheme theme;
@@ -75,6 +78,7 @@ class TripMapView extends StatefulWidget {
     this.selfMarkerImage,
     this.selfMarkerRotation,
     this.vehicleModelAssetPath,
+    this.extra3dVehicles = const [],
     this.vehicleState,
     this.cameraMode = MapCameraMode.free,
     this.theme = TripMapTheme.automotiveDark,
@@ -259,6 +263,7 @@ class _TripMapViewState extends State<TripMapView>
                   );
                 }
                 _mapboxAdapter?.setVehicle3DModel(widget.vehicleModelAssetPath);
+                _mapboxAdapter?.setExtra3dVehicles(widget.extra3dVehicles);
                 if (_displayRoute.isNotEmpty) {
                   _mapboxAdapter?.setRoute(
                     _displayRoute,
@@ -273,6 +278,7 @@ class _TripMapViewState extends State<TripMapView>
         );
         _mapboxAdapter!.setViewportPadding(widget.viewportPadding);
         _mapboxAdapter!.setVehicle3DModel(widget.vehicleModelAssetPath);
+        _mapboxAdapter!.setExtra3dVehicles(widget.extra3dVehicles);
         debugPrint('[Map] provider=mapbox');
       } catch (e) {
         debugPrint('[Mapbox] token/init error: $e — fallback to legacy');
@@ -329,6 +335,10 @@ class _TripMapViewState extends State<TripMapView>
 
     if (widget.vehicleModelAssetPath != oldWidget.vehicleModelAssetPath) {
       _mapboxAdapter?.setVehicle3DModel(widget.vehicleModelAssetPath);
+    }
+
+    if (!listEquals(widget.extra3dVehicles, oldWidget.extra3dVehicles)) {
+      _mapboxAdapter?.setExtra3dVehicles(widget.extra3dVehicles);
     }
 
     if (widget.cameraMode != oldWidget.cameraMode) {

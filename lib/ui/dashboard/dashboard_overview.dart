@@ -273,6 +273,7 @@ class DashboardOverview extends ConsumerWidget {
                         onViewTrip ??
                         () => context.push(
                           '${AppRoutes.tripDetails}/${latest.id}',
+                          extra: latest,
                         ),
                   ),
           ),

@@ -1,29 +1,42 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:trip_pulse_ai/features/maps/domain/car_marker_catalog.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
+import 'package:trip_pulse_ai/ui/car_marker/car_marker_picker_screen.dart';
 import 'package:trip_pulse_ai/ui/widgets/avatune_avatar.dart';
 
-/// Shows the bottom sheet to pick the avatar friends see for you on the map.
-Future<Map<String, String>?> showMapIdentitySheet(BuildContext context) {
+enum MapIdentityTab { avatar, mapCar }
+
+/// Shows the bottom sheet to pick the avatar and map car friends see for you.
+Future<Map<String, String>?> showMapIdentitySheet(
+  BuildContext context, {
+  MapIdentityTab initialTab = MapIdentityTab.avatar,
+}) {
   return showModalBottomSheet<Map<String, String>>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => const _MapIdentitySheet(),
+    builder: (ctx) => _MapIdentitySheet(initialTab: initialTab),
   );
 }
 
 class _MapIdentitySheet extends ConsumerStatefulWidget {
-  const _MapIdentitySheet();
+  final MapIdentityTab initialTab;
+
+  const _MapIdentitySheet({this.initialTab = MapIdentityTab.avatar});
 
   @override
   ConsumerState<_MapIdentitySheet> createState() => _MapIdentitySheetState();
 }
 
 class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
+  late MapIdentityTab _tab = widget.initialTab;
   String _avatarId = 'img1';
+  CarMarkerOption _carOption = CarMarkerOption.defaultOption;
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -35,10 +48,16 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
 
   Future<void> _loadIdentity() async {
     final service = ref.read(userProfileServiceProvider);
-    final data = await service.getMapPinIdentity();
+    final results = await Future.wait([
+      service.getMapPinIdentity(),
+      CarMarkerCatalog.getSelected(),
+    ]);
+    final data = results[0] as Map<String, String>;
+    final car = results[1] as CarMarkerOption;
     if (mounted) {
       setState(() {
         _avatarId = data['avatarId'] ?? 'img1';
+        _carOption = car;
         _isLoading = false;
       });
     }
@@ -50,9 +69,6 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
     setState(() => _isSaving = true);
 
     final service = ref.read(userProfileServiceProvider);
-    // Vehicle skin and mood status are retired for now — keep sending their
-    // old defaults so the underlying schema stays unchanged for anything
-    // still reading those fields, while the UI only ever offers an avatar.
     await service.saveMapPinIdentity(
       pinType: 'avatar',
       pinSkin: 'cyber_puck',
@@ -60,6 +76,9 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
       pinStatus: 'Cruising 🏎️',
       avatarId: _avatarId,
     );
+    await CarMarkerCatalog.setSelected(_carOption);
+    ref.invalidate(selectedCarMarkerProvider);
+    unawaited(service.saveCarMarkerId(_carOption.id));
 
     if (mounted) {
       Navigator.of(context).pop({
@@ -68,6 +87,7 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
         'pinEmoji': '😎',
         'pinStatus': 'Cruising 🏎️',
         'avatarId': _avatarId,
+        'carMarkerId': _carOption.id,
       });
     }
   }
@@ -121,7 +141,7 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Map avatar',
+                        'Map identity',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 26,
@@ -131,7 +151,7 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
                       ),
                       SizedBox(height: 5),
                       Text(
-                        'Choose how friends see you on the map.',
+                        'Choose your avatar and map car.',
                         style: TextStyle(
                           color: Color(0xFF8E8E93),
                           fontSize: 14,
@@ -158,97 +178,179 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
           ),
           const SizedBox(height: 18),
 
-          // ── Live Preview ──
-          _buildLivePreview(),
-          const SizedBox(height: 22),
-
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'CHOOSE AVATAR',
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                ),
+          // ── Segmented Toggle: Avatar | Map Car ──
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF17191E),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _SheetTabButton(
+                      label: 'Avatar',
+                      selected: _tab == MapIdentityTab.avatar,
+                      activeColor: Colors.white,
+                      activeTextColor: Colors.black,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _tab = MapIdentityTab.avatar);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _SheetTabButton(
+                      label: 'Map Car',
+                      selected: _tab == MapIdentityTab.mapCar,
+                      activeColor: Colors.white,
+                      activeTextColor: Colors.black,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _tab = MapIdentityTab.mapCar);
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
 
-          // Avatar Grid
           Expanded(
             child: _isLoading
                 ? const Center(
                     child: CircularProgressIndicator(color: Colors.white),
                   )
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 5,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 10,
-                        ),
-                    itemCount: avatarIds.length,
-                    itemBuilder: (context, index) {
-                      final id = avatarIds[index];
-                      final isSelected = _avatarId == id;
-
-                      return GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _avatarId = id);
-                        },
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                  width: 2.5,
-                                ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(2.0),
-                                child: AvatarImage(avatarId: id, size: 52),
-                              ),
-                            ),
-                            if (isSelected)
-                              Positioned(
-                                bottom: 0,
-                                right: 0,
-                                child: Container(
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.check,
-                                    color: Colors.black,
-                                    size: 11,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                : _tab == MapIdentityTab.avatar
+                ? _buildAvatarTab()
+                : _buildMapCarTab(),
           ),
 
           // Bottom Save Action
           _buildSaveButton(),
         ],
       ),
+    );
+  }
+
+  Widget _buildAvatarTab() {
+    return Column(
+      children: [
+        _buildLivePreview(),
+        const SizedBox(height: 18),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'CHOOSE AVATAR',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 5,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 10,
+            ),
+            itemCount: avatarIds.length,
+            itemBuilder: (context, index) {
+              final id = avatarIds[index];
+              final isSelected = _avatarId == id;
+
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _avatarId = id);
+                },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? Colors.white : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2.0),
+                        child: AvatarImage(avatarId: id, size: 52),
+                      ),
+                    ),
+                    if (isSelected)
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.check,
+                            color: Colors.black,
+                            size: 11,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMapCarTab() {
+    final optionsAsync = ref.watch(carMarkerOptionsProvider);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: CarMarkerSpotlightPreview(option: _carOption, height: 158),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: optionsAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(color: Colors.white54),
+            ),
+            error: (_, _) => Center(
+              child: Text(
+                'Could not load car markers.',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+              ),
+            ),
+            data: (options) => CarMarkerGridView(
+              options: options,
+              selectedId: _carOption.id,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              onSelect: (option) {
+                HapticFeedback.selectionClick();
+                setState(() => _carOption = option);
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -320,6 +422,48 @@ class _MapIdentitySheetState extends ConsumerState<_MapIdentitySheet> {
                     ),
                   ],
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetTabButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color activeColor;
+  final Color activeTextColor;
+  final VoidCallback onTap;
+
+  const _SheetTabButton({
+    required this.label,
+    required this.selected,
+    required this.activeColor,
+    required this.activeTextColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? activeColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? activeTextColor : const Color(0xFF9A9AA0),
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
       ),
     );

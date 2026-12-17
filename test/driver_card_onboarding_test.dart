@@ -7,7 +7,7 @@ import 'package:trip_pulse_ai/core/premium/premium_service.dart';
 import 'package:trip_pulse_ai/services/user_profile/user_profile_service.dart';
 import 'package:trip_pulse_ai/ui/onboarding/onboarding_screen.dart';
 import 'package:trip_pulse_ai/ui/onboarding/score_reveal.dart';
-import 'package:trip_pulse_ai/ui/premium_screen/enroad_paywall_view.dart';
+import 'package:trip_pulse_ai/ui/premium_screen/paywall_v2_view.dart';
 
 class _Profile extends UserProfileService {
   String name = '';
@@ -226,10 +226,7 @@ void main() {
       // base 70 for a motorbike, +14 for a daily rider — see
       // _projectedScoreBounds) rather than plain text, so the score only
       // appears after actually holding the button for its full duration.
-      expect(
-        find.text('Press and hold to reveal your score'),
-        findsOneWidget,
-      );
+      expect(find.text('Press and hold to reveal your score'), findsOneWidget);
       expect(find.text('70–84'), findsNothing);
       final holdGesture = await tester.startGesture(
         tester.getCenter(find.byType(ScoreRevealCard)),
@@ -262,7 +259,7 @@ void main() {
         // Paywall is presented right after onboarding completes. Simulate a
         // purchase with the existing developer premium toggle instead of
         // driving a real RevenueCat purchase flow.
-        expect(find.byType(EnroadPaywallView), findsOneWidget);
+        expect(find.byType(PaywallV2View), findsOneWidget);
         container
             .read(premiumServiceProvider.notifier)
             .setDeveloperPremium(true);

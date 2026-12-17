@@ -104,7 +104,7 @@ void main() {
       expect(find.byType(LatestDriveRoutePreview), findsOneWidget);
       expect(find.byType(TripMapView), findsOneWidget);
       final demoMapView = tester.widget<TripMapView>(find.byType(TripMapView));
-      expect(demoMapView.theme.hideLabels, isTrue);
+      expect(demoMapView.theme.hideLabels, isFalse);
       expect(
         demoMapView.theme.routeColor,
         equals(TripPreviewMapStyle.amberAccent),
@@ -128,7 +128,7 @@ void main() {
       expect(find.byType(LatestDriveRoutePreview), findsOneWidget);
       expect(find.byType(TripMapView), findsOneWidget);
       final realMapView = tester.widget<TripMapView>(find.byType(TripMapView));
-      expect(realMapView.theme.hideLabels, isTrue);
+      expect(realMapView.theme.hideLabels, isFalse);
       expect(
         realMapView.theme.routeColor,
         equals(TripPreviewMapStyle.amberAccent),
@@ -499,5 +499,38 @@ void main() {
       expect(find.text('Route unavailable'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'TEST M: keeps Dash preview map clean without bottom address footer',
+      (tester) async {
+        final trip = DemoTripFixture.defaultDemoTrip.copyWith(
+          startAddress: 'Market St, San Francisco',
+          endAddress: 'Embarcadero, San Francisco',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: LatestDriveRoutePreview.fromTrip(
+                  trip: trip,
+                  mapProvider: MapProviderType.legacy,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.text('Market St, San Francisco → Embarcadero, San Francisco'),
+          findsNothing,
+        );
+        expect(find.text('Location unavailable'), findsNothing);
+        final mapView = tester.widget<TripMapView>(find.byType(TripMapView));
+        expect(mapView.theme.hideLabels, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

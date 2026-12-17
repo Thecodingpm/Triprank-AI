@@ -38,6 +38,7 @@ class UserProfileService {
   static const _keyMapPinStatus = 'user_map_pin_status';
   static const _keyMapPinEmoji = 'user_map_pin_emoji';
   static const _keyMapPinType = 'user_map_pin_type';
+  static const _keySelectedCarMarkerId = 'selected_car_marker_id';
 
   // ─── iOS CLIENT_ID from GoogleService-Info.plist ───────────────────────────
   // Flutter does NOT auto-populate Firebase.app().options.iosClientId from the
@@ -501,7 +502,33 @@ class UserProfileService {
       'pinEmoji': prefs.getString(_keyMapPinEmoji) ?? '😎',
       'pinStatus': prefs.getString(_keyMapPinStatus) ?? 'Cruising 🏎️',
       'avatarId': prefs.getString(_keyAvatarId) ?? 'img1',
+      if (prefs.getString(_keySelectedCarMarkerId) != null)
+        'carMarkerId': prefs.getString(_keySelectedCarMarkerId)!,
     };
+  }
+
+  /// Persist the selected map car marker locally and sync to Firestore so
+  /// friends and cross-device restores see the chosen vehicle marker.
+  Future<void> saveCarMarkerId(String carMarkerId) async {
+    final normalized = carMarkerId.trim();
+    if (normalized.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySelectedCarMarkerId, normalized);
+    final uid = currentUserId;
+    if (uid == null) return;
+    try {
+      await _firestore.collection('users').doc(uid).set({
+        'mapPin': {'carMarkerId': normalized},
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+    try {
+      await _firestore.collection('leaderboard').doc(uid).set({
+        'userId': uid,
+        'carMarkerId': normalized,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   /// Save vehicle locally and sync to Firestore.
@@ -1054,6 +1081,13 @@ class UserProfileService {
         await prefs.setString(_keyVehicleEmoji, v.emoji);
         await prefs.setString(_legacyVehicleKey, v.fullName);
       }
+      final mapPin = data['mapPin'];
+      final restoredCarMarkerId =
+          data['carMarkerId'] as String? ??
+          (mapPin is Map ? mapPin['carMarkerId'] as String? : null);
+      if (restoredCarMarkerId != null && restoredCarMarkerId.isNotEmpty) {
+        await prefs.setString(_keySelectedCarMarkerId, restoredCarMarkerId);
+      }
       if (data['onboarding'] is Map<String, dynamic>) {
         final onboarding = data['onboarding'] as Map<String, dynamic>;
         final focus = onboarding['drivingFocus'];
@@ -1141,6 +1175,13 @@ class UserProfileService {
         await prefs.setString(_legacyVehicleKey, v.fullName);
       }
 
+      final mapPin = data['mapPin'];
+      final restoredCarMarkerId =
+          data['carMarkerId'] as String? ??
+          (mapPin is Map ? mapPin['carMarkerId'] as String? : null);
+      if (restoredCarMarkerId != null && restoredCarMarkerId.isNotEmpty) {
+        await prefs.setString(_keySelectedCarMarkerId, restoredCarMarkerId);
+      }
       if (data['onboarding'] is Map<String, dynamic>) {
         final onboarding = data['onboarding'] as Map<String, dynamic>;
         final focus = onboarding['drivingFocus'];
@@ -1198,6 +1239,7 @@ class UserProfileService {
     await prefs.remove(_keyVehicleEmoji);
     await prefs.remove(_keyVehiclePhotoPath);
     await prefs.remove(_legacyVehicleKey);
+    await prefs.remove(_keySelectedCarMarkerId);
     for (final key
         in prefs
             .getKeys()
